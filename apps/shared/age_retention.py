@@ -1,15 +1,22 @@
 """Age retention for Open DJ's own leftovers (issue #14919).
 
 Writers that never pruned by age: the Spotify importer's pre-import copies of
-``state.db`` (``spotify/backups/state-*.db``, as big as the live DB) and the
-daily webui logs (``webui-*-YYYY-MM-DD.log``). Each now runs :func:`prune` when
-it writes, keeping 14 days and, for backups, always the newest one.
+``state.db`` (``spotify/backups/state-*.db``, as big as the live DB), the
+daily webui logs (``webui-*-YYYY-MM-DD.log``) and the daily telemetry metrics
+(``telemetry-metrics-YYYY-MM-DD.jsonl``). Each now runs :func:`prune` when it
+writes, keeping 14 days and, for backups, always the newest one.
 
-It is a DRY RUN by default: it logs one INFO line with what it would move and
-how many bytes, and moves nothing. Only ``MDT_AGE_RETENTION=apply`` acts, and
-acting moves each file to the system Trash (:mod:`apps.shared.file_trash`), so
-every removal can be put back. Where this platform has no Trash, nothing is
-removed.
+Two policies (issue #14919, PLATFORM-17287):
+
+* Logs (daily webui logs, telemetry metrics, diagnostics JSONL) are
+  regenerable, so retention ACTS by default and DELETES them (unlink, not the
+  Trash, which would keep the bytes on disk). Opt out with
+  ``MDT_AGE_RETENTION=dry-run`` (or ``off``): then it only logs one INFO line
+  naming what it would delete.
+* Spotify backups are user data: a DRY RUN by default. Only
+  ``MDT_AGE_RETENTION=apply`` acts, and acting moves each file to the system
+  Trash (:mod:`apps.shared.file_trash`), so every removal can be put back.
+  Where this platform has no Trash, nothing is removed.
 
 It never touches anything outside its name patterns, and refuses outright any
 path under ``state/stems`` or ``analysis/`` or named ``state.db*``.
@@ -43,6 +50,8 @@ ENV_APPLY = "MDT_AGE_RETENTION"
 SPOTIFY_BACKUP_GLOB = "state-*.db"
 DAILY_LOG_GLOB = "webui-*-????-??-??.log"
 DIAGNOSTICS_GLOB = "opendj-performance-*.jsonl"
+TELEMETRY_GLOB = "telemetry-metrics-????-??-??.jsonl"
+OPT_OUT_VALUES = frozenset({"dry-run", "dryrun", "off", "0", "false", "no"})
 
 
 @dataclass(frozen=True)
@@ -95,6 +104,12 @@ def apply_from_env() -> bool:
     return os.environ.get(ENV_APPLY, "").strip().lower() == "apply"
 
 
+def logs_apply_from_env() -> bool:
+    """For regenerable logs: act unless ``MDT_AGE_RETENTION`` is ``dry-run`` or ``off``."""
+
+    return os.environ.get(ENV_APPLY, "").strip().lower() not in OPT_OUT_VALUES
+
+
 def _listing(directory: Path, pattern: str) -> list[AgedFile]:
     found: list[AgedFile] = []
     for path in directory.glob(pattern):
@@ -109,7 +124,7 @@ def _mib(n: int) -> str:
     return f"{n / (1024 * 1024):.1f} MiB"
 
 
-def prune(
+def prune(  # noqa: PLR0913 (keyword-only knobs of one policy)
     directory: Path,
     pattern: str,
     *,
@@ -119,10 +134,17 @@ def prune(
     companions: Callable[[Sequence[AgedFile]], list[AgedFile]] | None = None,
     apply: bool | None = None,
     trash: Callable[[], Trash] | None = None,
+    delete: bool = False,
 ) -> RetentionReport:
-    """Dry-run or trash the files in ``directory`` matching ``pattern`` that aged out; never raises."""
+    """Dry-run, trash or (``delete``) unlink the files matching ``pattern`` that aged out; never raises.
 
-    act = apply_from_env() if apply is None else apply
+    ``delete`` is for regenerable logs: they are unlinked, and with ``apply``
+    unset they act unless the env opts out (:func:`logs_apply_from_env`).
+    """
+
+    default = logs_apply_from_env if delete else apply_from_env
+    act = default() if apply is None else apply
+    verb = "delete" if delete else "move"
     report = RetentionReport(kind=kind, directory=directory, applied=act)
     try:
         expired = select_expired(
@@ -138,15 +160,19 @@ def prune(
             return report
         if not act:
             log.info(
-                "age retention dry run (%s=apply to act): %s in %s would move %d file(s), %s, to the Trash: %s",
-                ENV_APPLY,
+                "age retention dry run (%s): %s in %s would %s %d file(s), %s%s: %s",
+                f"unset {ENV_APPLY} to act" if delete else f"{ENV_APPLY}=apply to act",
                 kind,
                 directory,
+                verb,
                 len(expired),
                 _mib(report.bytes_planned),
+                "" if delete else ", to the Trash",
                 ", ".join(f.path.name for f in expired),
             )
             return report
+        if delete:
+            return _delete(report, expired, max_age_days)
         bin_ = (trash or local_trash_bin)()
         freed = 0
         for f in expired:
@@ -171,6 +197,33 @@ def prune(
     except (OSError, NotImplementedError) as exc:
         report.refused.append(str(exc))
         log.warning("age retention: %s in %s skipped: %s", kind, directory, exc)
+    return report
+
+
+def _delete(report: RetentionReport, expired: Sequence[AgedFile], max_age_days: float) -> RetentionReport:
+    freed = 0
+    for f in expired:
+        if is_protected(f.path.absolute()):
+            report.refused.append(f"{f.path.name}: protected")
+            continue
+        try:
+            f.path.unlink()
+        except FileNotFoundError:
+            continue
+        except OSError as exc:
+            report.refused.append(f"{f.path.name}: {exc}")
+            continue
+        report.moved.append(f.path)
+        freed += f.size
+    log.info(
+        "age retention: %s in %s deleted %d file(s) older than %g days, freed %s (%d bytes)",
+        report.kind,
+        report.directory,
+        len(report.moved),
+        max_age_days,
+        _mib(freed),
+        freed,
+    )
     return report
 
 
@@ -212,38 +265,47 @@ def prune_spotify_backups(backup_dir: Path, *, apply: bool | None = None) -> Ret
 
 
 def prune_daily_logs(log_dir: Path, *, apply: bool | None = None) -> RetentionReport:
-    """The daily webui client-errors, performance and visitors logs: 14 days."""
+    """The daily webui client-errors, performance and visitors logs: deleted after 14 days."""
 
-    return prune(log_dir, DAILY_LOG_GLOB, kind="webui daily logs", apply=apply)
+    return prune(log_dir, DAILY_LOG_GLOB, kind="webui daily logs", apply=apply, delete=True)
+
+
+def prune_telemetry_metrics(log_dir: Path, *, apply: bool | None = None) -> RetentionReport:
+    """The daily local telemetry metrics JSONL: deleted after 14 days."""
+
+    return prune(log_dir, TELEMETRY_GLOB, kind="telemetry metrics", apply=apply, delete=True)
 
 
 def prune_diagnostics(output_dir: Path, *, apply: bool | None = None) -> RetentionReport:
-    """The diagnostics probe's daily JSONL: 14 days (the CLI's view; the probe has its own copy)."""
+    """The diagnostics probe's daily JSONL: deleted after 14 days (the CLI's view; the probe has its own copy)."""
 
-    return prune(output_dir, DIAGNOSTICS_GLOB, kind="diagnostics", apply=apply)
+    return prune(output_dir, DIAGNOSTICS_GLOB, kind="diagnostics", apply=apply, delete=True)
 
 
 def main(argv: list[str] | None = None) -> int:
-    """Print what retention would move (or, with --apply, move it to the Trash) for one data dir."""
+    """Print what retention would remove (or, with --apply, remove it) for one data dir."""
 
     parser = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
     parser.add_argument("--data-dir", type=Path, required=True)
     parser.add_argument("--diagnostics-dir", type=Path, action="append", default=[])
     parser.add_argument("--webui-log-dir", type=Path, action="append", default=[])
-    parser.add_argument("--apply", action="store_true", help="move to the Trash; default is a dry run")
+    parser.add_argument(
+        "--apply", action="store_true", help="act (backups to the Trash, logs deleted); default is a dry run"
+    )
     args = parser.parse_args(argv)
     logging.basicConfig(level=logging.INFO, format="%(message)s")
     reports = [prune_spotify_backups(args.data_dir / "spotify" / "backups", apply=args.apply)]
     reports += [prune_diagnostics(d, apply=args.apply) for d in args.diagnostics_dir]
     log_dirs = args.webui_log_dir or [args.data_dir / "logs"]
     reports += [prune_daily_logs(d, apply=args.apply) for d in log_dirs]
+    reports += [prune_telemetry_metrics(d, apply=args.apply) for d in log_dirs]
     if args.apply:
         count = sum(len(r.moved) for r in reports)
-        print(f"age retention moved {count} file(s) to the Trash")
+        print(f"age retention removed {count} file(s)")
     else:
         count = sum(len(r.expired) for r in reports)
         total = _mib(sum(r.bytes_planned for r in reports))
-        print(f"age retention dry run: would move {count} file(s), {total}; --apply to act")
+        print(f"age retention dry run: would remove {count} file(s), {total}; --apply to act")
     return 1 if any(r.refused for r in reports) else 0
 
 

@@ -339,8 +339,8 @@ def _parse_args(argv: list[str]) -> argparse.Namespace:
     parser.add_argument(
         "--retention-apply",
         action="store_true",
-        help="move daily JSONL older than 14 days to the Trash at each rotation; "
-        "without it (or MDT_AGE_RETENTION=apply) retention only logs what it would move",
+        help="delete daily JSONL older than 14 days at each rotation even when "
+        "MDT_AGE_RETENTION=dry-run; deleting is already the default",
     )
     parser.add_argument(
         "--max-samples",

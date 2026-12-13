@@ -10,6 +10,9 @@ Requirements (mini-PRD):
     [if] a setting is malformed or unknown [then ⛔️] loading raises
     [if] one switch is saved [then] only that switch is stored, so a later
       default change still reaches this machine
+  ✔︎ ✅ 🎯 STEM-17288 the cache has a fixed ceiling, 4 GiB by default.
+    [if] max_cache_gib is absent or null [then] the 4 GiB default applies
+    [if] max_cache_gib is not a number >= 0 [then ⛔️] loading raises
 
 -Claude
 """
@@ -27,6 +30,9 @@ from pathlib import Path
 DEFAULT_FLOOR_GIB: float = 20.0
 DEFAULT_FLOOR_FRACTION: float = 0.05
 DEFAULT_ENFORCE_INTERVAL_S: float = 300.0
+#: The fixed ceiling on the cache: about 100 tracks of stems at ~40 MB each.
+#: Without it the derived budget let stems grow to ~900 GiB on a 1 TB disk.
+DEFAULT_MAX_CACHE_GIB: float = 4.0
 SETTINGS_FILENAME: str = "stem-cache-settings.json"
 
 
@@ -38,13 +44,14 @@ class StemCacheSettingsError(ValueError):
 class StemCacheSettings:
     """The overridable knobs. Defaults are the documented policy.
 
-    ``max_cache_gib`` is an optional hard cap for a user who wants the cache
-    small regardless of how much disk is free. It only ever LOWERS the budget.
+    ``max_cache_gib`` is the hard cap on the cache, 4 GiB unless overridden,
+    whatever the free disk would allow. It only ever LOWERS the budget.
+    Absent or ``null`` means the default, never "no cap".
     """
 
     floor_gib: float = DEFAULT_FLOOR_GIB
     floor_fraction: float = DEFAULT_FLOOR_FRACTION
-    max_cache_gib: float | None = None
+    max_cache_gib: float = DEFAULT_MAX_CACHE_GIB
     enforce_interval_s: float = DEFAULT_ENFORCE_INTERVAL_S
     auto_evict: bool = True
 
@@ -72,13 +79,15 @@ def settings_from_mapping(payload: Mapping[str, object]) -> StemCacheSettings:
     floor_gib = _number(merged, "floor_gib", ">= 0")
     fraction = _number(merged, "floor_fraction", "in [0, 1)")
     interval = _number(merged, "enforce_interval_s", "> 0")
-    cap = None if merged["max_cache_gib"] is None else _number(merged, "max_cache_gib", ">= 0, or null")
+    if merged["max_cache_gib"] is None:
+        merged["max_cache_gib"] = DEFAULT_MAX_CACHE_GIB
+    cap = _number(merged, "max_cache_gib", ">= 0, or null for the default")
     auto_evict = merged["auto_evict"]
     if floor_gib < 0:
         raise StemCacheSettingsError(f"floor_gib must be >= 0; got {floor_gib!r}")
     if not 0 <= fraction < 1:
         raise StemCacheSettingsError(f"floor_fraction must be in [0, 1); got {fraction!r}")
-    if cap is not None and cap < 0:
+    if cap < 0:
         raise StemCacheSettingsError(f"max_cache_gib must be null or >= 0; got {cap!r}")
     if interval <= 0:
         raise StemCacheSettingsError(f"enforce_interval_s must be > 0; got {interval!r}")
@@ -101,7 +110,7 @@ def merged_settings(
 ) -> StemCacheSettings:
     """``current`` with ``overrides`` applied and validated. One merge shared
     by the HTTP route and the CLI verb, so both accept exactly the same
-    partial update. ``clear_max_cache_gib`` removes the optional cap."""
+    partial update. ``clear_max_cache_gib`` puts the cap back to its default."""
     values: dict[str, object] = {**asdict(current), **overrides}
     if clear_max_cache_gib:
         values["max_cache_gib"] = None
@@ -162,6 +171,7 @@ __all__ = [
     "DEFAULT_ENFORCE_INTERVAL_S",
     "DEFAULT_FLOOR_FRACTION",
     "DEFAULT_FLOOR_GIB",
+    "DEFAULT_MAX_CACHE_GIB",
     "SETTINGS_FILENAME",
     "StemCacheSettings",
     "StemCacheSettingsError",

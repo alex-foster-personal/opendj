@@ -45,7 +45,9 @@ class StemCacheSettingsOut(BaseModel):
 
     floor_gib: float = Field(description="Absolute free-space floor, GiB")
     floor_fraction: float = Field(description="Free-space floor as a fraction of the volume")
-    max_cache_gib: float | None = Field(description="Optional hard cap on the cache, GiB")
+    max_cache_gib: float = Field(
+        description="Hard cap on the cache, GiB; 4 GiB by default, and a stored null means the default"
+    )
     enforce_interval_s: float = Field(description="Seconds between engine enforcement ticks")
     auto_evict: bool = Field(description="Whether low disk evicts R2-confirmed bundles")
 
@@ -57,7 +59,9 @@ class StemCacheSettingsIn(BaseModel):
 
     floor_gib: float | None = None
     floor_fraction: float | None = None
-    max_cache_gib: float | None = None
+    max_cache_gib: float | None = Field(
+        default=None, description="Hard cap on the cache, GiB; omit or null to leave it unchanged (default 4 GiB)"
+    )
     clear_max_cache_gib: bool = False
     enforce_interval_s: float | None = None
     auto_evict: bool | None = None
@@ -93,6 +97,7 @@ class StemCacheStatusOut(BaseModel):
     shortfall_bytes: int = Field(description="Bytes short of the floor; 0 when healthy")
     cache_bytes: int
     budget_bytes: int = Field(description="Largest cache that still leaves the floor free")
+    cap_bytes: int = Field(description="Fixed ceiling on the cache, bytes (max_cache_gib, 4 GiB by default)")
     over_budget_bytes: int
     bundle_count: int
     evictable_bundle_count: int = Field(description="In the R2 index and not on a deck")
@@ -210,8 +215,8 @@ def get_stem_cache_settings(request: Request) -> StemCacheSettingsOut:
 )
 def put_stem_cache_settings(request: Request, body: StemCacheSettingsIn) -> StemCacheSettingsOut:
     """Override the floor, the optional cap, the tick interval or auto-evict.
-    Omitted fields keep their stored value; ``clear_max_cache_gib`` removes
-    the cap (``null`` cannot, because it already means "leave unchanged")."""
+    Omitted fields keep their stored value; ``clear_max_cache_gib`` restores
+    the 4 GiB default cap (``null`` cannot, because it already means "leave unchanged")."""
     data_dir = stem_cache_enforcer.cache_data_dir(request.app)
     try:
         merged = stem_cache_budget.merged_settings(

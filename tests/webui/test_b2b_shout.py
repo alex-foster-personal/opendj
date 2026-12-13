@@ -49,6 +49,7 @@ from apps.webui.server import errors as server_errors
 from apps.webui.server.backend import NotFoundError, Track
 from apps.webui.server.deps import get_read_state
 from apps.webui.server.routes import b2b_peer, b2b_shout
+from tests.waits import serve_on_loopback
 
 pytestmark = [
     pytest.mark.requirement("LINK-29"),
@@ -114,15 +115,9 @@ def served() -> Iterator[Any]:
     servers: list[uvicorn.Server] = []
 
     def start(app: FastAPI) -> str:
-        port = _free_port()
-        server = uvicorn.Server(uvicorn.Config(app, host="127.0.0.1", port=port, log_level="warning"))
-        threading.Thread(target=server.run, daemon=True).start()
-        deadline = time.monotonic() + 5
-        while not server.started:
-            assert time.monotonic() < deadline, "uvicorn did not start"
-            time.sleep(0.02)
+        url, server, _thread = serve_on_loopback(app, what="a b2b test app", log_level="warning")
         servers.append(server)
-        return f"http://127.0.0.1:{port}"
+        return url
 
     yield start
     for server in servers:

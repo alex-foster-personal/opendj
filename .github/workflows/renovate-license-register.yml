@@ -1,0 +1,191 @@
+name: Renovate license register
+
+# Renovate's dependency PRs change a lockfile but never private-path-redacted,
+# so every one of them reds the license gate (license-gate.yml) and
+# private-path-redacted::test_real_repo_passes until someone runs
+# `python -m scripts.license_gate update` by hand. On Mon 7 Dec 2026 that was
+# all three open Renovate PRs (#17272, #17274, #17280), and nothing else was
+# mergeable, so main stopped moving.
+#
+# Renovate's own postUpgradeTasks would be the natural home, but they run only
+# in self-hosted Renovate (allowedCommands is a self-hosted option); this repo
+# uses the hosted Renovate app. So this workflow does it instead: on a Renovate
+# PR it runs the update, and when the register changes it commits only
+# private-path-redacted onto the Renovate branch.
+#
+# Pushing with the GITHUB_TOKEN starts no pull_request workflow, so the job then
+# dispatches ci.yml (full tier, reports `ci gate`), e2e.yml (`e2e verdict`) and
+# license-gate.yml on the branch at the new commit, as debt-index-regen.yml does.
+# That same property means this job cannot re-trigger itself.
+#
+# Renovate treats a branch someone else committed to as edited and stops
+# rebasing it; a conflicted one waits for a human or the rebase checkbox. That is
+# the accepted cost: an unmergeable PR that Renovate keeps fresh is worth less.
+#
+# Runs only on a PR that Renovate opened, and only for a same-repository branch
+# (pushing to one needs write access). No github.actor check: zizmor
+# bot-conditions flags it as spoofable. The update step reads PyPI, npm and crates.io, so
+# it uses the networked Linux seats, not the license gate's offline seat chain.
+
+on:
+  pull_request:
+    types: [opened, synchronize, reopened]
+    paths:
+      - "**/uv.lock"
+      - "**/*.py.lock"
+      - "**/pylock*.toml"
+      - "**/pnpm-lock.yaml"
+      - "**/package-lock.json"
+      - "**/Cargo.lock"
+
+permissions:
+  contents: write
+  # workflow_dispatch of ci.yml, e2e.yml and license-gate.yml. The default token
+  # permission is read, which the dispatch API rejects.
+  actions: write
+
+concurrency:
+  group: renovate-license-register-${{ github.head_ref }}
+  cancel-in-progress: true
+
+env:
+  # Keep .pyc out of the persistent self-hosted workspace (#1338).
+  PYTHONDONTWRITEBYTECODE: "1"
+
+jobs:
+  register:
+    name: Commit the license register onto the Renovate branch
+    if: >-
+      github.event.pull_request.user.login == 'renovate[bot]' &&
+      github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: ${{ fromJSON(vars.CI_RUNS_ON_LINUX || '"ubuntu-latest"') }}
+    timeout-minutes: 10
+    steps:
+      - name: Reclaim workspace ownership before checkout
+        run: |
+          set -euo pipefail
+          ws="${GITHUB_WORKSPACE:-}"
+          [ -d "$ws" ] || { echo "[hygiene] no workspace yet, nothing to reclaim"; exit 0; }
+          uid="$(id -u)"; gid="$(id -g)"; LIST_CAP=20
+          esc=${ws//\\/\\134}; esc=${esc// /\\040}; esc=${esc//$'\t'/\\011}; esc=${esc//$'\n'/\\012}
+          nested=$(MDT_WS_ESC="$esc/" awk '$5 != "" && index($5, ENVIRON["MDT_WS_ESC"]) == 1 {print $5}' /proc/self/mountinfo)
+          [ -z "$nested" ] || {
+            echo "::error::mount point(s) beneath the workspace, refusing to chown across them: $nested"
+            exit 1
+          }
+          # fleet-af #742: on the fleet's CI hosts sudo allows only this helper for workspace ownership.
+          # A runner without it (GitHub-hosted) has unrestricted sudo, so the same verbs run through find.
+          if [ -x /usr/local/sbin/ci-workspace-own ]; then
+            own() { sudo -n /usr/local/sbin/ci-workspace-own "$1" "$ws"; }
+          else
+            foreign() { sudo env TZ=UTC find "$ws" -xdev \( ! -user "$uid" -o ! -group "$gid" \) "$@"; }
+            entries() { tr -cd '\0' | wc -c; }
+            own() {
+              case "$1" in
+                count) sudo find "$ws" -xdev -print0 | entries ;;
+                foreign) foreign -print0 | entries ;;
+                list) foreign -printf '  %u:%g %TY-%Tm-%TdT%TH:%TM:%.2TSZ %p\n' ;;
+                reclaim) foreign -exec chown -h "$uid:$gid" {} + ;;
+                *) echo "::error::own: unknown verb $1"; return 1 ;;
+              esac
+            }
+          fi
+          scanned=$(own count)
+          reclaimed=$(own foreign)
+          offenders="$(mktemp)"
+          trap 'rm -f "$offenders"' EXIT
+          name_offenders() {
+            own list >"$offenders"
+            head -n "$LIST_CAP" "$offenders"
+            [ "$1" -le "$LIST_CAP" ] || echo "  ... and $(( $1 - LIST_CAP )) more"
+          }
+          [ "$reclaimed" -eq 0 ] || {
+            echo "[hygiene] entries not owned by uid $uid, listed before the repair:"
+            name_offenders "$reclaimed"
+          }
+          [ "$reclaimed" -eq 0 ] || own reclaim >/dev/null
+          remaining=$(own foreign)
+          echo "[hygiene] scanned=$scanned reclaimed=$reclaimed remaining=$remaining"
+          [ "$remaining" -eq 0 ] || {
+            echo "::error::$remaining of $scanned workspace entries are not owned by uid $uid; checkout would fail with EACCES"
+            name_offenders "$remaining"
+            exit 1
+          }
+          # A cancelled run can kill checkout's fetch mid ref-update and leave a .git/**/*.lock behind; every
+          # later checkout on this runner then dies in seconds ("reference already exists"), draining the queue
+          # as instant reds (windows-box-wsl-14, Fri 11 Sep 2026: 4 jobs in 5 min). This job has started no git
+          # process yet, so a lock with no live git inside the workspace is stale by construction.
+          if [ -d "$ws/.git" ]; then
+            live=$(for p in $(pgrep -x git || true); do if [[ $(readlink -f "/proc/$p/cwd" 2>/dev/null) == "$ws"* ]]; then echo "$p"; fi; done)
+            if [ -z "$live" ]; then
+              echo "[hygiene] stale git locks removed=$(find "$ws/.git" -xdev -name '*.lock' -type f -print -delete | wc -l)"
+            else
+              echo "[hygiene] git still running in the workspace (pids: $(echo $live)); leaving its locks"
+            fi
+          fi
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        timeout-minutes: 2
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          fetch-depth: 0
+          persist-credentials: false
+          clean: false
+
+      - name: Remove untracked build debris, keeping dependency dirs
+        timeout-minutes: 2
+        run: scripts/ci_clean_untracked.sh
+
+      - name: Setup Python
+        uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5
+        with:
+          python-version: "3.11"
+
+      # Stale-install guard (PR #4251): fail if this job's interpreter can import
+      # music-dj-tools from outside the checkout, e.g. a wheel left in the shared
+      # setup-python toolcache. Every self-hosted job that checks out the repo runs it,
+      # after each setup step; tests/scripts/test_ci_workflow_stale_install_coverage.py
+      # enforces that.
+      - name: Stale-install guard - the interpreter imports only this checkout
+        timeout-minutes: 1
+        run: scripts/ci_runner_preflight.sh python
+
+      # Exit 2 from update or check is "could not measure"; set -e fails the job
+      # on it rather than committing a half-written register.
+      - name: Update the register, commit it, and dispatch the gates
+        timeout-minutes: 6
+        env:
+          GH_TOKEN: ${{ github.token }}
+          BRANCH: ${{ github.event.pull_request.head.ref }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+        run: |
+          set -euo pipefail
+          python -m scripts.license_gate update
+          if git diff --quiet -- private-path-redacted; then
+            echo "[register] private-path-redacted already covers ${HEAD_SHA}; nothing to commit"
+            exit 0
+          fi
+          python -m scripts.license_gate check
+          other="$(git status --porcelain | grep -v ' private-path-redacted$' || true)"
+          if [ -n "$other" ]; then
+            echo "::error::the update touched files other than private-path-redacted:"
+            echo "$other"
+            exit 1
+          fi
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add private-path-redacted
+          git commit -m "chore(deps): update private-path-redacted for this bump" \
+            -m "Written by .github/workflows/renovate-license-register.yml."
+          push_url="https://x-access-token:${GH_TOKEN}@github.com/${GITHUB_REPOSITORY}.git"
+          # A plain fast-forward push: if Renovate moved the branch since this run
+          # checked out HEAD_SHA, git refuses it, and Renovate's push has already
+          # started its own run. Never a force push.
+          git push "$push_url" "HEAD:refs/heads/${BRANCH}"
+          pushed_sha="$(git rev-parse HEAD)"
+          echo "[register] pushed ${pushed_sha} onto ${BRANCH}"
+
+          # GITHUB_TOKEN does not start pull_request workflows for that push.
+          gh workflow run ci.yml --repo "$GITHUB_REPOSITORY" --ref "$BRANCH"
+          gh workflow run e2e.yml --repo "$GITHUB_REPOSITORY" --ref "$BRANCH" -f extended=false
+          gh workflow run license-gate.yml --repo "$GITHUB_REPOSITORY" --ref "$BRANCH"
+          echo "[register] dispatched ci.yml, e2e.yml and license-gate.yml on ${BRANCH} at ${pushed_sha}"

@@ -38,6 +38,13 @@
   "rebaseWhen": "conflicted",
   "packageRules": [
     {
+      "description": "The interpreter pin in .python-version follows the requires-python floor and the 3.11 every CI job sets up; Renovate read it as a docker tag and moved it to 3.15.1 (PR #17273), which broke every uv sync on main. Interpreter moves are a deliberate change, not a dependency bump",
+      "matchManagers": [
+        "pyenv"
+      ],
+      "enabled": false
+    },
+    {
       "description": "rfd 0.18 needs gtk-sys 0.19 while tauri links gtk-sys 0.18; two gtk-3 links cannot resolve, so hold rfd below 0.18 until tauri moves (issue #17168)",
       "matchManagers": [
         "cargo"

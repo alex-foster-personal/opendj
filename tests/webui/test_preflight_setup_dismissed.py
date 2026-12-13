@@ -27,6 +27,7 @@ from apps.engine_core.jobs.store import JobStore
 from apps.engine_core.setup import record as setup_record
 from apps.engine_core.setup.api import router as setup_router
 from apps.shared.state import db as state_db
+from apps.webui.server import preflight_checks
 from apps.webui.server.app import create_app as create_webui_app
 from apps.webui.server.backend import InMemoryBackend
 from apps.webui.server.preflight_checks import LIBRARY_ATTACHED_DISMISSED_REMEDIATION
@@ -149,6 +150,11 @@ def test_rerunning_setup_via_route_restores_fail(tmp_path: Path, monkeypatch: py
 
 def test_attached_library_passes_regardless_of_dismissed_flag(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     """A real library always passes; dismissed flag only matters while empty."""
+    # The track's file is absent, so audio-access spawns a probe child and reads "pending"
+    # (pass). That proves verdict logic, not latency: on a loaded nightly runner
+    # (windows-box-wsl-5, run 47733228254, Mon 7 Dec 2026, this call took 146 s) the spawn alone
+    # outran the 3 s product timeout and read "fail". test_preflight.py pins the timeout.
+    monkeypatch.setattr(preflight_checks, "AUDIO_ACCESS_TIMEOUT_S", 60.0)
     for dismissed in (True, False):
         data_dir = tmp_path / f"dismissed-{dismissed}"
         client, cfg = _build_engine_client(monkeypatch, data_dir)

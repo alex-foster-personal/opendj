@@ -55,14 +55,21 @@ on:
   # dispatches every six hours, and without it each control run also launched
   # the five-shard full lane, the contract, frontend and quality jobs -- a full
   # CI run four times a day on the pytest pool (Codex P1 on PR #3651).
+  # `tier: nightly` runs what the 02:00Z `schedule` run runs: the FULL lane on TEN
+  # shards (NIGHTLY TEN in the scope job) under the same 4,800 s FULL budget, and the
+  # quality gate in main-report-only mode. It exists so a repair to the nightly is
+  # proven by one dispatch on main instead of a day's wait (Mon 7 Dec 2026). Only the
+  # bundle rebaseline issue stays schedule-only: it files an issue, it tests nothing.
+  # A nightly dispatch is a stated-hypothesis run, never a merge lane.
   workflow_dispatch:
     inputs:
       tier:
-        description: "full: every job a push run defines. fast: only the pytest fast tier (the scheduled main control)."
+        description: "full: every job a push run defines. fast: only the pytest fast tier (the scheduled main control). nightly: what the 02:00Z schedule runs (FULL lane, ten shards)."
         type: choice
         options:
           - full
           - fast
+          - nightly
         default: full
 
 # Supersede in-progress CI runs for the same PR. A push to main is TIP-ONLY: one running run
@@ -542,16 +549,19 @@ jobs:
       # the 4,800 s FULL budget (run 47596417333, 48,110 tests), so any shard on a
       # loaded host timed out: 3 of 5 that night, 4 of 5 and 2 of 5 the two before,
       # with no test stuck (no progress gap over 400 s). Ten shards price ~2,140 s
-      # each, under half the budget. Every other event keeps five.
+      # each, under half the budget. Every other event keeps five, but a `tier: nightly`
+      # dispatch, which reproduces the schedule run on demand.
       # private-path-redacted, update.
       - name: Shard plan (how many pytest shards this selection needs)
         id: shard-plan
         timeout-minutes: 1
+        env:
+          CI_DISPATCH_TIER: ${{ github.event_name == 'workflow_dispatch' && inputs.tier || '' }}
         run: |
           set -uo pipefail
           max=5
           every='[1,2,3,4,5]'
-          if [ "${GITHUB_EVENT_NAME:-}" = "schedule" ]; then
+          if [ "${GITHUB_EVENT_NAME:-}" = "schedule" ] || [ "${CI_DISPATCH_TIER:-}" = "nightly" ]; then
             max=10
             every='[1,2,3,4,5,6,7,8,9,10]'
           fi
@@ -713,7 +723,13 @@ jobs:
     # Tue 29 Sep 2026): a Trunk queue draft prefers the reserved `mq` pool,
     # after both repair clauses and the main-push clause, so repair routing
     # stays first. Unset it and the chain is exactly the one above.
-    runs-on: ${{ fromJSON((github.event_name == 'push' && github.ref == 'refs/heads/main') && vars.CI_RUNS_ON_MAIN || (github.event_name == 'pull_request' && contains(github.event.pull_request.labels.*.name, 'ci:trunk-repair')) && vars.CI_RUNS_ON_MAIN_FIX || ((github.event_name == 'push' && github.ref == 'refs/heads/main') || (github.event_name == 'pull_request' && contains(github.event.pull_request.labels.*.name, 'ci:trunk-repair'))) && vars.CI_RUNS_ON_TRUNK || (github.event_name == 'pull_request' && startsWith(github.head_ref, 'trunk-merge/') && github.event.pull_request.user.login == 'trunk-io[bot]' && github.event.pull_request.head.repo.full_name == github.repository) && vars.CI_RUNS_ON_MERGE_QUEUE || (github.event_name == 'pull_request' && startsWith(github.head_ref, 'lander-train/') && github.event.pull_request.head.repo.full_name == github.repository && github.event.pull_request.user.login == 'opendj-devops-trunk-merge[bot]') && vars.CI_RUNS_ON_TRAIN || vars.CI_RUNS_ON_PYTEST || vars.CI_RUNS_ON_E2E || vars.CI_RUNS_ON_LINUX || '"ubuntu-latest"') }}
+    # NIGHTLY POOL (Mon 7 Dec 2026): the nightly (schedule, or a `tier: nightly` dispatch)
+    # prefers CI_RUNS_ON_FULL, the fast `ci-fast` seats full-ci.yml's shards already use.
+    # Ten shards of run 47733228254 took 1,963-2,219 s of pytest on agbox2/agbox3 and
+    # 3,749-4,645 s on windows-box-wsl and build-box, and every red test there (and on the
+    # 47752037617 dispatch) was a wall-clock wait a loaded host outran. Unset, the
+    # disjunct is falsy and the chain resolves as before. tests/scripts/ci_runner_routes.py.
+    runs-on: ${{ fromJSON((github.event_name == 'schedule' || (github.event_name == 'workflow_dispatch' && inputs.tier == 'nightly')) && vars.CI_RUNS_ON_FULL || (github.event_name == 'push' && github.ref == 'refs/heads/main') && vars.CI_RUNS_ON_MAIN || (github.event_name == 'pull_request' && contains(github.event.pull_request.labels.*.name, 'ci:trunk-repair')) && vars.CI_RUNS_ON_MAIN_FIX || ((github.event_name == 'push' && github.ref == 'refs/heads/main') || (github.event_name == 'pull_request' && contains(github.event.pull_request.labels.*.name, 'ci:trunk-repair'))) && vars.CI_RUNS_ON_TRUNK || (github.event_name == 'pull_request' && startsWith(github.head_ref, 'trunk-merge/') && github.event.pull_request.user.login == 'trunk-io[bot]' && github.event.pull_request.head.repo.full_name == github.repository) && vars.CI_RUNS_ON_MERGE_QUEUE || (github.event_name == 'pull_request' && startsWith(github.head_ref, 'lander-train/') && github.event.pull_request.head.repo.full_name == github.repository && github.event.pull_request.user.login == 'opendj-devops-trunk-merge[bot]') && vars.CI_RUNS_ON_TRAIN || vars.CI_RUNS_ON_PYTEST || vars.CI_RUNS_ON_E2E || vars.CI_RUNS_ON_LINUX || '"ubuntu-latest"') }}
     # A fifth of the old serial lane plus provisioning is ~4 minutes, and a
     # shard still running at 25 is stuck or wildly unbalanced, so it should
     # redden here rather than hold a runner. (#1139 had raised the serial
@@ -5021,9 +5037,11 @@ jobs:
         env:
           TMPDIR: ${{ env.QUALITY_GATE_TMP }}
           GH_TOKEN: ${{ github.token }}
+          CI_DISPATCH_TIER: ${{ github.event_name == 'workflow_dispatch' && inputs.tier || '' }}
         run: |
           EXTRA_ARGS=""
-          if [ "${{ github.event_name }}" = "push" ] || [ "${{ github.event_name }}" = "schedule" ]; then
+          if [ "${{ github.event_name }}" = "push" ] || [ "${{ github.event_name }}" = "schedule" ] \
+            || [ "${CI_DISPATCH_TIER:-}" = "nightly" ]; then
             EXTRA_ARGS="--main-report-only"
           fi
           uv run --isolated --no-project --python 3.11 \

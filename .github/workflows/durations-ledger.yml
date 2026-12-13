@@ -46,7 +46,7 @@ jobs:
   regenerate:
     name: Build the shard durations ledger from main
     runs-on: ${{ fromJSON(vars.CI_RUNS_ON_LINUX || '"ubuntu-latest"') }}
-    # A checkout, a handful of API calls and five small downloads; capped so
+    # A checkout, a handful of API calls and five or ten small downloads; capped so
     # the cost guard can price this workflow (tests/test_ci_cost_guard.py).
     timeout-minutes: 12
     steps:
@@ -133,7 +133,7 @@ jobs:
         timeout-minutes: 1
         run: scripts/ci_runner_preflight.sh python3
 
-      - name: Union the newest main run's five shard durations
+      - name: Union the newest main run's shard durations (five, or ten from a nightly)
         timeout-minutes: 6
         env:
           GH_TOKEN: ${{ github.token }}

@@ -37,6 +37,7 @@ from apps.b2b_pairing import peer_listener
 from apps.b2b_session.b2b_demo import VirtualLink
 from apps.engine_core.build_info import BUILD_IDENTITY_STATE_ATTR, BuildIdentity, BuildInfoOut
 from apps.webui.server.routes import b2b_peer, link_tempo
+from tests.waits import serve_on_loopback
 
 pytestmark = [pytest.mark.requirement("LINKROLE-01"), pytest.mark.requirement("LINKROLE-02")]
 
@@ -73,15 +74,9 @@ def served() -> Iterator[Callable[[FastAPI], str]]:
     servers: list[uvicorn.Server] = []
 
     def start(app: FastAPI) -> str:
-        port = _free_port()
-        server = uvicorn.Server(uvicorn.Config(app, host="127.0.0.1", port=port, log_level="warning"))
-        threading.Thread(target=server.run, daemon=True).start()
-        deadline = time.monotonic() + 5
-        while not server.started:
-            assert time.monotonic() < deadline, "uvicorn did not start"
-            time.sleep(0.02)
+        url, server, _thread = serve_on_loopback(app, what="a b2b test app", log_level="warning")
         servers.append(server)
-        return f"http://127.0.0.1:{port}"
+        return url
 
     yield start
     for server in servers:

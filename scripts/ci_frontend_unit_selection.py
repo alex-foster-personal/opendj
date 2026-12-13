@@ -145,8 +145,12 @@ class Tree:
     by_name: dict[str, list[Path]] = field(default_factory=lambda: defaultdict(list))
     by_stem: dict[str, list[Path]] = field(default_factory=lambda: defaultdict(list))
     by_dir: dict[Path, list[Path]] = field(default_factory=lambda: defaultdict(list))
+    #: `files` as strings: `module` probes up to nine spellings per import, and building a Path
+    #: for each probe was most of the selector's CPU time on the real tree (Mon 7 Dec).
+    texts: set[str] = field(default_factory=set)
 
     def __post_init__(self) -> None:
+        self.texts = {os.fspath(path) for path in self.files}
         for path in self.files:
             self.by_name[path.name].append(path)
             self.by_stem[path.name.split(".", 1)[0]].append(path)
@@ -180,9 +184,9 @@ class Tree:
             variants = [text, *(f"{text}{s}" for s in SOURCE_SUFFIXES), f"{text}/index.ts", f"{text}/index.js"]
             if text.endswith(".js"):
                 variants.append(f"{text[:-3]}.ts")
-            found = [Path(v) for v in variants if Path(v) in self.files]
-            if found:
-                return found[:1]
+            for variant in variants:
+                if variant in self.texts:
+                    return [Path(variant)]
         return []
 
     def suffix(self, literal: str) -> list[Path]:
@@ -284,7 +288,7 @@ def read_graph(tree: Tree, *, runtime_only: bool) -> Graph:
         p
         for p in test_code
         if (_READS_FILES.search(text[p]) or p in walkers)
-        and not any(not tree.is_test_code(t) for source in (p, *(reads[p] & set(literal))) for t in literal[source])
+        and not any(not tree.is_test_code(t) for source in (p, *(reads[p] & literal.keys())) for t in literal[source])
     }
     for path in test_code:
         reads[path] |= literal[path]

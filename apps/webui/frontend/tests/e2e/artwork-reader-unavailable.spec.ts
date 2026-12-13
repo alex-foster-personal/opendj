@@ -382,6 +382,7 @@ test('null artwork availability identifies an unavailable reader without request
 				shortfall_bytes: 0,
 				cache_bytes: 0,
 				budget_bytes: 480_000_000_000,
+				cap_bytes: 4 * 1024 ** 3,
 				over_budget_bytes: 0,
 				bundle_count: 0,
 				evictable_bundle_count: 0,
@@ -400,7 +401,7 @@ test('null artwork availability identifies an unavailable reader without request
 					enforce_interval_s: 300,
 					floor_fraction: 0.02,
 					floor_gib: 20,
-					max_cache_gib: null
+					max_cache_gib: 4
 				},
 				enforcer_running: false,
 				last_enforcement: null,

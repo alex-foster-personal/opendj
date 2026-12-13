@@ -16,6 +16,11 @@ with the WAL size before and after, so a WAL that will not reset is visible.
 
 STATE-17. Once per ``CFG.PRUNE_INTERVAL_S`` (and once at start) it deletes
 superseded own-analysis rows, see :func:`apps.analysis.retention.prune_superseded`.
+
+ANALYSIS (packed waveform). After each prune it lists rows still holding float
+waveform bands once, then packs ``CFG.PACK_ROWS_PER_TICK`` of them per tick
+(:mod:`apps.analysis_waveform.packed_migrate`), so the rewrite is gradual and
+each tick's WAL growth stays small.
 """
 
 from __future__ import annotations
@@ -28,6 +33,7 @@ from dataclasses import dataclass
 from pathlib import Path
 
 from apps.analysis import retention
+from apps.analysis_waveform import packed_migrate
 
 log = logging.getLogger(__name__)
 
@@ -46,6 +52,8 @@ class CFG:
     CHECKPOINT_BUSY_MS: int = 1000
     #: Seconds between superseded-analysis prunes.
     PRUNE_INTERVAL_S: float = 3600.0
+    #: Old float waveform rows packed per tick (about 800 KB each before).
+    PACK_ROWS_PER_TICK: int = 40
 
 
 # ----- checkpoint -----------------------------------------------------------------
@@ -128,6 +136,7 @@ class StateMaintenance:
         self._thread: threading.Thread | None = None
         self._busy_streak = 0
         self._next_prune = 0.0
+        self._pack_pending: list[tuple[str, str, str]] = []
 
     def start(self) -> None:
         if self._thread is not None and self._thread.is_alive():
@@ -154,6 +163,13 @@ class StateMaintenance:
             # deletes rows, so it must be visible when it does anything.
             if report.rows > 0:
                 log.warning("state-maintenance analysis prune: %s", report)
+            self._pack_pending = packed_migrate.candidate_keys(self._db)
+        if self._pack_pending:
+            batch = self._pack_pending[: CFG.PACK_ROWS_PER_TICK]
+            del self._pack_pending[: CFG.PACK_ROWS_PER_TICK]
+            packed = packed_migrate.pack_old_rows(self._db, keys=batch)
+            if packed.rows > 0:
+                log.warning("state-maintenance waveform pack: %s", packed)
         size = wal_bytes(self._db)
         if not should_checkpoint(size, CFG.WAL_TRUNCATE_BYTES):
             return None
@@ -163,8 +179,11 @@ class StateMaintenance:
             log.warning(
                 "state-maintenance wal checkpoint BUSY (streak %d): log=%d checkpointed=%d "
                 "wal %d -> %d bytes; a reader still pins the log",
-                self._busy_streak, result.log_frames, result.checkpointed_frames,
-                result.wal_bytes_before, result.wal_bytes_after,
+                self._busy_streak,
+                result.log_frames,
+                result.checkpointed_frames,
+                result.wal_bytes_before,
+                result.wal_bytes_after,
             )
         elif result.busy is False:
             self._busy_streak = 0
@@ -172,8 +191,10 @@ class StateMaintenance:
             # is not written by the engine.
             log.warning(
                 "state-maintenance wal checkpoint ok: log=%d checkpointed=%d wal %d -> %d bytes",
-                result.log_frames, result.checkpointed_frames,
-                result.wal_bytes_before, result.wal_bytes_after,
+                result.log_frames,
+                result.checkpointed_frames,
+                result.wal_bytes_before,
+                result.wal_bytes_after,
             )
         return result
 

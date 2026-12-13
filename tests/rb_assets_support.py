@@ -230,6 +230,10 @@ def client(_hydrated_rb_env: dict[str, Path]) -> Iterator[TestClient]:
     """Temp app with ONLY the rb-assets router (integrator wires the real one)."""
     app = FastAPI()
     app.state.backend = make_backend(state_db_path=_hydrated_rb_env["state"])
+    # Routes that read the library DB by path (rb-meta's own values) take it from
+    # app.state; unset, they fall back to the cwd-relative private-path-redacted and
+    # pass or fail on whatever the runner's checkout happens to hold.
+    app.state.state_db_path = _hydrated_rb_env["state"]
     app.include_router(router, prefix="/api/v1")
     with TestClient(app) as test_client:
         yield test_client

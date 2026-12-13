@@ -55,6 +55,7 @@ from apps.webui.server.routes import b2b_peer
 from apps.webui.server.routes.b2b_usb_peer import CACHED_ANLZ_POINTS
 from apps.webui.server.routes.usb_tracks import UsbStickLibraryOut, UsbStickTrackOut
 from apps.webui.server.sqlite_backend import SqliteBackend
+from tests.waits import serve_on_loopback, stop_uvicorn_in_thread
 
 pytestmark = [pytest.mark.requirement(f"VUSB-0{n}") for n in range(1, 8)]
 
@@ -222,6 +223,7 @@ class World:
     lender_state: Path
     lender_data: Path
     lender_server: uvicorn.Server
+    lender_thread: threading.Thread
     borrower: TestClient
     borrower_state: Path
     borrower_data: Path
@@ -232,17 +234,6 @@ class World:
 
     def peer_track(self, sid: str) -> str:
         return peer_usb.peer_track_id(LENDER_ID, sid)
-
-
-def _serve(app: FastAPI) -> tuple[str, uvicorn.Server]:
-    port = _free_port()
-    server = uvicorn.Server(uvicorn.Config(app, host="127.0.0.1", port=port, log_level="warning"))
-    threading.Thread(target=server.run, daemon=True).start()
-    deadline = time.monotonic() + 15
-    while not server.started:
-        assert time.monotonic() < deadline, "uvicorn did not start"
-        time.sleep(0.02)
-    return f"http://127.0.0.1:{port}", server
 
 
 @pytest.fixture
@@ -263,7 +254,9 @@ def world(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Iterator[World]:
     _seed_lender_library(lender_state)
     # The production backend over the lender's real state.db: playlists, bulk track reads
     # and file paths all go through the code a lending laptop runs.
-    lender_url, server = _serve(_engine(SqliteBackend(lender_state), lender_state))
+    lender_url, server, thread = serve_on_loopback(
+        _engine(SqliteBackend(lender_state), lender_state), what="the lending engine", log_level="warning"
+    )
     borrower_state = borrower_data / "state" / "state.db"
     _seed_state(borrower_state, {})
     with TestClient(
@@ -272,7 +265,9 @@ def world(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Iterator[World]:
         base_url="http://127.0.0.1",
     ) as borrower:
         assert borrower.put("/api/v1/b2b/peer", json={"url": lender_url}).status_code == 200
-        yield World(lender_url, lender_state, lender_data, server, borrower, borrower_state, borrower_data, beats)
+        yield World(
+            lender_url, lender_state, lender_data, server, thread, borrower, borrower_state, borrower_data, beats
+        )
     server.should_exit = True
 
 
@@ -467,10 +462,7 @@ def test_cached_tracks_survive_the_peer_going_away(world: World) -> None:
     cached, uncached = world.peer_track(SID_A), world.peer_track(SID_B)
     fetched = b.post(f"/api/v1/b2b/usb/tracks/{cached}/fetch").json()
     assert fetched == {"track_id": cached, "source": "peer-usb-cache", "bytes": SONG_A.stat().st_size, "verified": True}
-    world.lender_server.should_exit = True
-    deadline = time.monotonic() + 10
-    while world.lender_server.started and time.monotonic() < deadline:
-        time.sleep(0.05)
+    stop_uvicorn_in_thread(world.lender_server, world.lender_thread, what="the lending engine")
     with pytest.raises(httpx.ConnectError):
         httpx.get(f"{world.lender_url}/api/v1/b2b/usb/export", timeout=1)
     assert b.get(f"/api/v1/b2b/usb/tracks/{cached}").status_code == 200

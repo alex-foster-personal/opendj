@@ -23,19 +23,6 @@ rules:
       # on every checkout, and the same R2 artifact secrets the pull_request run already
       # had. The repository is private, so no fork head reaches it. Review with the rest.
       - e2e.yml:24
-  github-env:
-    ignore:
-      # The two port-lane steps write MUSIC_DJ_PORT_LANE from RUNNER_NAME alone (the
-      # runner's own name, never pull-request content); they predate the workflow_run
-      # trigger and this audit only fires alongside a dangerous trigger. Wed 4 Nov 2026.
-      # Repinned Fri 6 Nov 2026 (were 922 and 2109, before that 917 and 2102): the same two
-      # steps, moved down by lines added above them. Repinned again Mon 9 Nov 2026 (were 926
-      # and 2113) for the opt-in label, the hourly schedule (ADR-NEW-e2e-opt-in-by-label) and the skip of non-green workflow_run events (#10534).
-      # Repinned Tue 10 Nov 2026 (were 962 and 2151): hygiene steps above the lane writer moved again (#11114).
-      - e2e.yml:1007
-      # Repinned Thu 12 Nov 2026 (was 2255): the second lane writer moved down two lines.
-      # Repinned Mon 16 Nov 2026 (was 2257): the same step, now at 2272 on main.
-      - e2e.yml:2272
   artipacked:
     ignore:
       # These checkouts keep credentials because a later step runs git fetch

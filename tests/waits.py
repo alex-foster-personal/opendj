@@ -24,7 +24,7 @@ import socket
 import threading
 import time
 from collections.abc import Callable, Sequence
-from typing import Protocol
+from typing import Any, Protocol
 
 import uvicorn
 
@@ -118,6 +118,38 @@ def start_uvicorn_in_thread(
             server.should_exit = True
             raise RuntimeError(f"HANG: {what} did not finish startup within {THREAD_HANG_GUARD_S}s")
     return server, thread
+
+
+def bound_loopback() -> tuple[socket.socket, int]:
+    """A socket already bound to an OS-chosen loopback port, plus that port.
+
+    A server handed this socket (uvicorn ``sockets=[...]``) serves on a port no
+    other process can take in between. A port found free and released before the
+    server binds it is a race: main push CI run 37119163338 lost it, and the real
+    engine died with "address already in use" on 127.0.0.1:45673.
+    """
+    sock = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+    sock.bind(("127.0.0.1", 0))
+    return sock, int(sock.getsockname()[1])
+
+
+def serve_on_loopback(app: Any, *, what: str, **config: Any) -> tuple[str, uvicorn.Server, threading.Thread]:
+    """Serve ``app`` with real uvicorn on a pre-bound loopback port; return once it serves.
+
+    Readiness is uvicorn's own startup signal (:func:`start_uvicorn_in_thread`),
+    not a short polled deadline: a fixed 5 s ``while not server.started`` loop
+    failed "uvicorn did not start" on loaded windows-box-wsl-5 (nightly dispatch run
+    47752037617, Mon 7 Dec 2026) for a server that starts in well under 0.1 s
+    unloaded. ``config`` is passed to :class:`uvicorn.Config` (host and port are
+    set here).
+    """
+    sock, port = bound_loopback()
+    server, thread = start_uvicorn_in_thread(
+        uvicorn.Config(app, host="127.0.0.1", port=port, **config),
+        what=what,
+        sockets=[sock],
+    )
+    return f"http://127.0.0.1:{port}", server, thread
 
 
 FORCE_EXIT_JOIN_S = 5.0

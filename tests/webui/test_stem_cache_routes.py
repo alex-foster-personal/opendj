@@ -122,6 +122,9 @@ def test_status_route_reports_low_disk_and_the_local_only_bundle(
     assert body["shortfall_bytes"] == FLOOR - 4 * GIB
     assert body["local_only_stable_ids"] == ["local-only"]
     assert body["evictable_bundle_count"] == 1
+    # STEM-17292: the fixed cap is visible, at its 4 GiB default.
+    assert body["cap_bytes"] == 4 * GIB
+    assert body["settings"]["max_cache_gib"] == 4.0
     assert body["can_rehydrate"] is True
     assert body["enforcer_running"] is False
     assert body["last_enforcement"] is None
@@ -251,7 +254,7 @@ def test_settings_route_round_trips_a_partial_override(tmp_path: Path):
     assert client.get("/api/v1/stems/cache/settings").json() == {
         "floor_gib": 20.0,
         "floor_fraction": 0.05,
-        "max_cache_gib": None,
+        "max_cache_gib": 4.0,
         "enforce_interval_s": 300.0,
         "auto_evict": True,
     }
@@ -265,7 +268,8 @@ def test_settings_route_round_trips_a_partial_override(tmp_path: Path):
     assert stem_cache_budget.load_settings(tmp_path / "data") == StemCacheSettings(floor_gib=60.0, max_cache_gib=20.0)
 
     cleared = client.put("/api/v1/stems/cache/settings", json={"clear_max_cache_gib": True})
-    assert cleared.json()["max_cache_gib"] is None
+    # Clearing restores the 4 GiB default ceiling, never "no cap".
+    assert cleared.json()["max_cache_gib"] == 4.0
     assert cleared.json()["floor_gib"] == 60.0
 
 

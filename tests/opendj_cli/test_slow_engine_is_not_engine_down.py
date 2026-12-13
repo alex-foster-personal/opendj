@@ -16,6 +16,7 @@ Fixed: a ReadTimeout now reports ``engine_timeout`` naming the path and the time
 
 from __future__ import annotations
 
+import asyncio
 import json
 from pathlib import Path
 from unittest.mock import patch
@@ -75,3 +76,36 @@ def test_cli_api_read_timeout_is_a_timeout_not_engine_down(tmp_path: Path, capsy
     assert "nothing answered" not in err, err
     assert SLOW_PATH in err and str(int(api_cli.REQUEST_TIMEOUT_S)) in err, err
     assert code != api_cli.EXIT_NO_ENGINE
+
+
+@pytest.mark.requirement("AGENT-15172")
+def test_mcp_library_reads_the_engine_with_a_ten_second_timeout(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """[if] the library tool reads a slow engine [then] it gives up after 10 s and says so, [else stop].
+
+    Pins the product value the AGENT-11 page-size tests in ``test_mcp_stdio.py`` raise
+    to a load-tolerant hang guard: an agent's library call waits at most 10 s on an
+    engine that took the connection.
+    """
+    mcp_server = pytest.importorskip("apps.opendj_cli.mcp_server")
+    timeouts: list[object] = []
+
+    class _TimeoutRecordingClient:
+        def __init__(self, *, timeout: object, **_kwargs: object) -> None:
+            timeouts.append(timeout)
+
+        def __enter__(self) -> _TimeoutRecordingClient:
+            return self
+
+        def __exit__(self, *_exc: object) -> None: ...
+        def request(self, *_args: object, **_kwargs: object) -> httpx.Response:
+            raise httpx.ReadTimeout("timed out")
+
+    monkeypatch.setattr(mcp_server, "_resolve_origin", lambda: _origin(tmp_path))
+    monkeypatch.setattr(mcp_server.httpx, "Client", _TimeoutRecordingClient)
+    with pytest.raises(Exception) as caught:
+        asyncio.run(mcp_server.create_server().call_tool("library", {"method": "GET", "path": SLOW_PATH}))
+    assert mcp_server.MIRROR_TIMEOUT_S == 10.0
+    assert timeouts == [10.0]
+    assert "within 10 s" in str(caught.value), caught.value

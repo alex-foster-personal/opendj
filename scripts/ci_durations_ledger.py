@@ -94,6 +94,15 @@ MAX_LEDGER_AGE_DAYS = 14
 # Twice the fast lane's per-test pytest-timeout (900 s): a recorded duration above it
 # was measured on a broken run, and would starve the shard it lands in.
 MAX_TEST_SECONDS = 1800.0
+#: HANG ROW (Tue 8 Dec 2026): a published row above the fast lane's per-test pytest-timeout
+#: (900 s in ci.yml) is a timed-out run, not a duration: no test that finishes under that
+#: timeout can record more. On that day
+#: `test_oj_tools_set_play.py::test_unpresented_or_incomplete_track_never_promoted[state0]`
+#: was published at 919 s, and `private-path-redacted`, which checks the
+#: timeout against the slowest finishing row, went red on every full-tier PR. Such a row is
+#: dropped before publishing (the split then prices that test at the ledger's average) and
+#: named in the log, never kept.
+HANG_SECONDS = 900.0
 MIN_ROW_RATIO = 0.9
 #: A red nightly is read (SOURCE_RUN_STATUS), and a shard whose tests errored at setup records
 #: a near-zero time for each, which a row count cannot see. The split balances shards by
@@ -213,6 +222,12 @@ def check_seconds(shards: Sequence[dict[str, float]], seed: dict[str, float]) ->
             f"the run recorded {total:.0f} s, under {MIN_SECONDS_RATIO:.0%} of the committed seed's "
             f"{floor / MIN_SECONDS_RATIO:.0f} s; its tests did not run"
         )
+
+
+def drop_hangs(ledger: dict[str, float]) -> tuple[dict[str, float], list[str]]:
+    """The ledger without rows above `HANG_SECONDS`, and those rows' node ids, sorted."""
+    hung = sorted(node for node, seconds in ledger.items() if seconds > HANG_SECONDS)
+    return {node: seconds for node, seconds in ledger.items() if seconds <= HANG_SECONDS}, hung
 
 
 def render(ledger: dict[str, float]) -> str:
@@ -411,12 +426,14 @@ def reprice_file(repo: str, ledger_path: Path, api: Api = _gh, store: ArtifactSt
     ledger = _validate(_read_json(ledger_path), f"built ledger {ledger_path}")
     observations, timed_runs = pr_observations(repo, api, store)
     priced, ratio, timed_rows = reprice(ledger, observations)
+    priced, hung = drop_hangs(priced)
     _validate(priced, "repriced ledger")
     ledger_path.write_text(render(priced), encoding="utf-8", newline="\n")
+    dropped = f"; dropped {len(hung)} row(s) over {HANG_SECONDS:.0f} s as hangs: {', '.join(hung)}" if hung else ""
     return (
         f"[durations-ledger] repriced {timed_rows} of {len(ledger)} rows at their median over {timed_runs} green PR "
         f"run(s); the other {len(ledger) - timed_rows} scaled by {ratio:.3f}; total {sum(ledger.values()):.0f} -> "
-        f"{sum(priced.values()):.0f} s"
+        f"{sum(priced.values()):.0f} s{dropped}"
     )
 
 

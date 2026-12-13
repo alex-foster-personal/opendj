@@ -96,9 +96,17 @@ def _build_client(monkeypatch: pytest.MonkeyPatch, state_path: Path) -> TestClie
     return TestClient(app, raise_server_exceptions=False, base_url="http://127.0.0.1")
 
 
+#: The healthy rows prove the verdict logic, not the probe's latency: the 3 s product
+#: timeout is pinned by the 0.5 s timeout tests below. On a loaded nightly runner
+#: (windows-box-wsl-5, run 47733228254, Mon 7 Dec 2026, one test call took 146 s) spawning the
+#: probe child alone outran 3 s and the healthy fixture read "fail".
+HEALTHY_PROBE_TIMEOUT_S = 60.0
+
+
 @pytest.fixture
 def healthy_client(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Iterator[TestClient]:
     _verify_fixture_checksum()
+    monkeypatch.setattr(preflight_checks, "AUDIO_ACCESS_TIMEOUT_S", HEALTHY_PROBE_TIMEOUT_S)
     state_path = tmp_path / "state.db"
     _insert_track(state_path, PLAYABLE_SID, str(REAL_AUDIO_FIXTURE))
     with _build_client(monkeypatch, state_path) as client:

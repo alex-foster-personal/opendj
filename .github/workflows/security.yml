@@ -24,6 +24,11 @@
 #                  + full `semgrep ci` scan of main, findings on the Semgrep AppSec Platform dashboard
 #                  (weekly, not daily, since ADR-NEW-semgrep-full-scan-weekly: the daily full scan
 #                  never finished inside its timeout and billed 16 hosted minutes a day for nothing)
+#   push to main   zizmor/actionlint only, when the push touched .github/ (Sun 6 Dec 2026): the pr
+#                  job audits workflows only on PRs that touch .github/, so a finding that reached
+#                  main (e2e.yml:2278 github-env, a pinned ignore that drifted) sat unseen until the
+#                  next workflow PR went red on it. A red scan (scheduled) on the main push shows it
+#                  the same hour. No rolling issue for it: the red commit check is the report.
 #
 # Local equivalent: `just security-scan [area] [pr|full]` (Semgrep CE; `semgrep ci` needs the token).
 name: security
@@ -31,6 +36,9 @@ name: security
 on:
   pull_request:
     types: [opened, synchronize, reopened, ready_for_review]
+  push:
+    branches: [main]
+    paths: [".github/**"]
   schedule:
     - cron: "17 6 * * *"
     - cron: "37 6 * * 1"
@@ -371,7 +379,11 @@ jobs:
           # culprit-finder.yml. Scoped by workflow permissions: contents: read.
           GH_TOKEN: ${{ github.token }}
         run: |
-          if [[ "$CADENCE" == "weekly" ]]; then
+          if [[ "$GITHUB_EVENT_NAME" == "push" ]]; then
+            # A push to main that touched .github/ (the trigger's paths filter): the
+            # workflow audit alone, a lint of a few seconds.
+            areas="workflows"
+          elif [[ "$CADENCE" == "weekly" ]]; then
             areas="secrets,workflows"
           elif [[ "$CADENCE" == "daily" ]]; then
             areas="deps"
@@ -471,7 +483,8 @@ jobs:
   report:
     name: report (rolling issue)
     needs: scheduled
-    if: always() && needs.scheduled.result != 'skipped'
+    # Not on a push: the rolling issues are per cadence, and the push scan's red check is its report.
+    if: always() && needs.scheduled.result != 'skipped' && github.event_name != 'push'
     # Self-hosted like the scan it reports (ADR-NEW-security-scans-on-self-hosted-pool).
     # Its job token can write issues and nothing else; it runs only main's own
     # scripts/security/report_issue.sh (schedule and dispatch events, never a PR).

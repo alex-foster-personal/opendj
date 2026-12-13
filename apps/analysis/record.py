@@ -175,9 +175,16 @@ def _lanes_from_stored_json(data: dict[str, Any]) -> dict[str, LaneResult]:
     if lanes is None:
         raise StoredRecordError(f"{label} has explicit null lanes")
     if not isinstance(lanes, dict):
-        raise StoredRecordError(
-            f"{label} has lanes of type {type(lanes).__name__}, not an object"
-        )
+        raise StoredRecordError(f"{label} has lanes of type {type(lanes).__name__}, not an object")
+    block = lanes.get("waveform")
+    if isinstance(block, dict) and isinstance(block.get("payload"), dict):
+        # Stored waveform bands may be packed (apps.analysis_waveform.packed);
+        # every reader gets the float lists they always had.
+        from apps.analysis_waveform.packed import expand_payload
+
+        expanded = expand_payload(block["payload"])
+        if expanded is not block["payload"]:
+            lanes = {**lanes, "waveform": {**block, "payload": expanded}}
     return {lane: LaneResult.from_dict(block) for lane, block in lanes.items()}
 
 

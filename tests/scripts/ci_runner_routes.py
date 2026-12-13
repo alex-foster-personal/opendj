@@ -237,7 +237,28 @@ MAIN_LIGHT_RUNS_ON = with_train(with_main_fix(with_main_reserve(LIGHT_RUNS_ON)))
 MAIN_GATE_RUNS_ON = with_train(with_main_fix(with_main_reserve(GATE_RUNS_ON)))
 MAIN_HEAVY_RUNS_ON = with_train(with_main_fix(with_main_reserve(HEAVY_RUNS_ON)))
 MAIN_TOKEN_RUNS_ON = with_train(with_main_fix(with_main_reserve(TOKEN_RUNS_ON)))
-MAIN_SHARD_RUNS_ON = with_train(with_main_reserve(SHARD_RUNS_ON))
+#: The nightly pool (Mon 7 Dec 2026): the nightly, a `schedule` run or a `tier: nightly`
+#: dispatch, prefers CI_RUNS_ON_FULL (the `ci-fast` seats) on the `test` shard job only,
+#: ahead of every other route; loaded hosts outran wall-clock waits in its FULL shards.
+NIGHTLY_GUARD = (
+    "(github.event_name == 'schedule' || "
+    "(github.event_name == 'workflow_dispatch' && inputs.tier == 'nightly'))"
+)
+NIGHTLY_DISJUNCT = f"{NIGHTLY_GUARD} && vars.CI_RUNS_ON_FULL"
+
+
+def with_nightly_pool(runs_on: str) -> str:
+    """`runs_on` with the nightly pool in front of its whole chain."""
+    assert runs_on.startswith(_ROUTE_HEAD), runs_on
+    return f"{_ROUTE_HEAD}{NIGHTLY_DISJUNCT} || {runs_on[len(_ROUTE_HEAD) :]}"
+
+
+def without_nightly_pool(runs_on: str) -> str:
+    """`runs_on` with the nightly pool removed: the route before it."""
+    return runs_on.replace(f"{NIGHTLY_DISJUNCT} || ", "", 1)
+
+
+MAIN_SHARD_RUNS_ON = with_nightly_pool(with_train(with_main_reserve(SHARD_RUNS_ON)))
 MAIN_QUALITY_RUNS_ON = with_train(with_main_fix(with_main_reserve(QUALITY_RUNS_ON)))
 #: The ci.yml jobs that carry the main-push reserve, and the exact route each carries.
 MAIN_RESERVED_JOBS = {

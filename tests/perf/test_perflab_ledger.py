@@ -519,10 +519,15 @@ def _start_sampler(out: Path, roots: list[int], *args: str, lab: Path = LAB) -> 
     argv = [sys.executable, str(lab / "sampler.py"), "--out", str(out), "--interval", "0.1"]
     argv += [a for pid in roots for a in ("--root-pid", str(pid))] + list(args)
     proc = subprocess.Popen(argv, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
-    deadline = time.monotonic() + 30
+    # A readiness wait, not a speed claim: no caller asserts how fast the first tick is, and a
+    # sampler that dies is caught at once by the poll. 30 s was a hang detector that a loaded
+    # nightly runner tripped (windows-box-wsl-7, run 47733228254, Mon 7 Dec 2026, its shard ran at
+    # twice the quiet hosts' wall time); pytest-timeout's 900 s still names a real hang.
+    ready_s = 300
+    deadline = time.monotonic() + ready_s
     while not ((out / "samples.jsonl").exists() and (out / "samples.jsonl").read_text().strip()):
         assert proc.poll() is None, proc.communicate()
-        assert time.monotonic() < deadline, "sampler wrote no tick in 30 s"
+        assert time.monotonic() < deadline, f"sampler wrote no tick in {ready_s} s"
         time.sleep(0.02)
     return proc
 

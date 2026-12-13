@@ -46,6 +46,7 @@ from tests.scripts.ci_runner_routes import (
     with_main_reserve,
     with_train,
     without_main_reserve,
+    without_nightly_pool,
 )
 from tests.scripts.test_ci_trunk_agentbox_pool import LIVE_VARS, Event, resolve
 
@@ -102,6 +103,8 @@ def test_reserved_job_carries_the_main_disjunct_first(job_id: str) -> None:
     """if the disjunct is not first then a set main reserve loses to an earlier route"""
     runs_on = _runs_on(job_id)
     assert runs_on == MAIN_RESERVED_JOBS[job_id]
+    # The nightly pool (Mon 7 Dec 2026) precedes it on `test`; it never fires on a push.
+    runs_on = without_nightly_pool(runs_on)
     assert runs_on.startswith("${{ fromJSON(" + MAIN_RESERVE_DISJUNCT + " || "), runs_on
     assert runs_on.count("vars.CI_RUNS_ON_MAIN ") == 1, runs_on
 

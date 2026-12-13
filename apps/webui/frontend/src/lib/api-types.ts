@@ -13720,8 +13720,8 @@ export interface paths {
         /**
          * Put Stem Cache Settings
          * @description Override the floor, the optional cap, the tick interval or auto-evict.
-         *     Omitted fields keep their stored value; ``clear_max_cache_gib`` removes
-         *     the cap (``null`` cannot, because it already means "leave unchanged").
+         *     Omitted fields keep their stored value; ``clear_max_cache_gib`` restores
+         *     the 4 GiB default cap (``null`` cannot, because it already means "leave unchanged").
          */
         put: operations["put_stem_cache_settings_api_v1_stems_cache_settings_put"];
         post?: never;
@@ -33684,7 +33684,10 @@ export interface components {
             floor_fraction?: number | null;
             /** Floor Gib */
             floor_gib?: number | null;
-            /** Max Cache Gib */
+            /**
+             * Max Cache Gib
+             * @description Hard cap on the cache, GiB; omit or null to leave it unchanged (default 4 GiB)
+             */
             max_cache_gib?: number | null;
         };
         /** StemCacheSettingsOut */
@@ -33711,9 +33714,9 @@ export interface components {
             floor_gib: number;
             /**
              * Max Cache Gib
-             * @description Optional hard cap on the cache, GiB
+             * @description Hard cap on the cache, GiB; 4 GiB by default, and a stored null means the default
              */
-            max_cache_gib: number | null;
+            max_cache_gib: number;
         };
         /** StemCacheStatusOut */
         StemCacheStatusOut: {
@@ -33736,6 +33739,11 @@ export interface components {
              * @description Whether a hydration source is armed
              */
             can_rehydrate: boolean;
+            /**
+             * Cap Bytes
+             * @description Fixed ceiling on the cache, bytes (max_cache_gib, 4 GiB by default)
+             */
+            cap_bytes: number;
             /** Disk Free Bytes */
             disk_free_bytes: number;
             /** Disk Total Bytes */

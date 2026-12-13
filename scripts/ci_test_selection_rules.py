@@ -1994,6 +1994,7 @@ class InputPinnedGuard:
 REQUIREMENTS_WEEKDAY_GUARD = "private-path-redacted"
 OPENAPI_CURRENCY_GUARD = "private-path-redacted"
 FRONTEND_TYPING_GUARD = "tests/quality/test_frontend_typing_gate.py"
+ACCEPTANCE_CHECK_TABLE_GUARD = "private-path-redacted"
 INPUT_PINNED_DISTANCE = 0
 WORKFLOW_INPUTS: tuple[str, ...] = (".github/workflows/", "ci/")
 WORKFLOW_READER_GUARDS: tuple[str, ...] = (
@@ -2049,6 +2050,16 @@ INPUT_PINNED_GUARDS: tuple[InputPinnedGuard, ...] = (
     *(
         InputPinnedGuard(module, "workflow reader guard (.github/workflows or ci/ change)", prefixes=WORKFLOW_INPUTS)
         for module in WORKFLOW_READER_GUARDS
+    ),
+    # The acceptance harness's check ids against its docstring and the ship-dmg skill's check table.
+    # It imports scripts.app_acceptance, so it sits at distance 1 from a harness change, and the
+    # runner-minute cap dropped it on #17257 and #17260 (both kept only distance 0): each added a
+    # check id with no table row, and the full fast tier went red on main (dispatch 47616401877).
+    InputPinnedGuard(
+        ACCEPTANCE_CHECK_TABLE_GUARD,
+        "acceptance check-table guard (app_acceptance harness or ship-dmg skill change)",
+        files=frozenset({"private-path-redacted"}),
+        prefixes=("scripts/app_acceptance",),
     ),
     # The census runs nested pytest sessions under the root conftest, so a new conftest plugin
     # (#8630's leak gate) changes what those sessions report. Each sibling module is pinned

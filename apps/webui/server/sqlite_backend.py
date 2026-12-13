@@ -472,6 +472,10 @@ def make_backend(
                 "before booting."
             )
         _migrate_before_serving(target)
+        # STATE-17286: reclaim free pages before any other connection opens.
+        from .state_vacuum import reclaim_free_pages
+
+        reclaim_free_pages(Path(target))
         log.info("webui backend: using SqliteBackend at %s", target)
         return SqliteBackend(target)
     log.info(

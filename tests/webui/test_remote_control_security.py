@@ -482,11 +482,14 @@ def test_thirty_commands_in_one_second_yield_twenty_admitted_and_ten_429(
     """[if] 30 commands arrive in one second from one device [then] 20 are admitted and 10 get 429, [else stop].
 
     Admission is judged by status code only; the engine URL is a dead port, so bus orders are not counted.
-    The limiter's clock is held inside one window for the burst: on a slow CI runner 30 real round trips
-    can take longer than the 1 s window, which then rolls over mid-burst and admits more than 20.
+    The limiter reads a fake clock the test moves, so "in one second" is a fact of the test, not of the
+    runner: 30 real round trips took 1.53 s on loaded windows-box-wsl-14 (nightly dispatch run 47752037617,
+    Mon 7 Dec 2026) and 1.32 s on a quiet build-box, so a wall-clock bound on the burst was a race.
+    [if] the window has passed [then] the same device is admitted again, [else stop].
     """
-    burst_started = time.monotonic()
-    monkeypatch.setattr(phone_commands, "time", SimpleNamespace(monotonic=lambda: burst_started))
+    assert (phone_commands.COMMAND_RATE_LIMIT, phone_commands.COMMAND_RATE_WINDOW_S) == (20, 1.0)
+    clock = SimpleNamespace(now=1000.0)
+    monkeypatch.setattr(phone_commands, "time", SimpleNamespace(monotonic=lambda: clock.now))
     command_routes = [
         path for method, path in _route_rows(live.app()) if method == "POST" and path.rstrip("/").endswith("/command")
     ]
@@ -494,14 +497,18 @@ def test_thirty_commands_in_one_second_yield_twenty_admitted_and_ten_429(
         pytest.skip("no command route on this listener yet; covered automatically once POST /remote/api/command lands")
     paired = _pair(lan, live, "rate-phone")
     payload = {"single": {"type": "play", "deck": 1, "playing": True}}
+
+    def send() -> int:
+        return _call(lan, live, "POST", command_routes[0], token=paired["token"], json=payload).status_code
+
     statuses: list[int] = []
-    started = time.perf_counter()
     for _ in range(30):
-        response = _call(lan, live, "POST", command_routes[0], token=paired["token"], json=payload)
-        statuses.append(response.status_code)
-    elapsed = time.perf_counter() - started
-    assert elapsed < 1.5, f"sending 30 commands took {elapsed:.2f}s; rate window is 1s"
+        statuses.append(send())
+        clock.now += 0.9 / 30  # 30 sends spread across 0.9 s of the 1 s window
     allowed = [status for status in statuses if status != 429]
     limited = [status for status in statuses if status == 429]
     assert len(allowed) == 20, f"expected 20 forwarded commands, got {len(allowed)} statuses={statuses}"
     assert len(limited) == 10, f"expected 10 rate-limit refusals, got {len(limited)} statuses={statuses}"
+    assert statuses[20:] == [429] * 10, f"the refusals must be the last ten, statuses={statuses}"
+    clock.now += 1.0
+    assert send() != 429, "a new window must admit the device again"

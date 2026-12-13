@@ -209,6 +209,23 @@ def test_a_status_read_warms_a_connection_the_first_call_reuses(caplog: pytest.L
     assert "opened=0" in _call_lines(caplog)[0]
 
 
+@pytest.mark.requirement("OJ-15175")
+def test_a_warm_up_on_another_loop_does_not_stop_this_loop_warming(caplog: pytest.LogCaptureFixture) -> None:
+    """[if] a warm-up on an earlier loop throttles a fresh pool [then] its first call must connect, [else stop]."""
+    scripted = ScriptedUpstream(script=[text_frames("hi")])
+
+    async def warm_only(base_url: str) -> None:
+        warm(UpstreamTarget(mode="byok", base_url=base_url, bearer="sk-or-test"))
+        await asyncio.gather(*_POOL.tasks)
+
+    with caplog.at_level(logging.INFO, logger="apps.engine_core.assistant.agent"):
+        with serving(scripted.app(), "scripted upstream") as base_url:
+            asyncio.run(warm_only(base_url))  # an earlier status read, on its own loop, inside WARM_EVERY_S
+            caplog.clear()
+            asyncio.run(warm_only(base_url))
+    assert any("assistant warm-up opened" in r.getMessage() for r in caplog.records)
+
+
 @pytest.mark.requirement("OJ-15196")
 @pytest.mark.parametrize(
     ("status", "code"),

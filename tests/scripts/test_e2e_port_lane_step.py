@@ -39,6 +39,7 @@ LANE_STEP_NAME = "Derive the worktree-port lane from the runner identity"
 LANE_ASSERTION_STEP_NAME = "Assert MUSIC_DJ_PORT_LANE is set"
 STALE_SERVER_HYGIENE_STEP_NAME = "Reclaim stale E2E servers before port claim"
 CLAIMING_RUN_SNIPPET = "test:e2e"
+LANE_ENV_FILE = "mdt-port-lane.env"
 E2E_JOBS = ("gate", "extended")
 # ci.yml's pytest jobs claim the same pool (engine, backend and frontend fixtures through
 # apps/webui/port_config.py), so they carry the same two steps (Fri 30 Oct 2026: two shards on one
@@ -73,9 +74,13 @@ def test_every_ci_pytest_job_derives_and_asserts_the_lane_before_pytest_runs() -
         assert lane_index < min(pytest_indices), (
             f"ci.yml {job_name}: lane step at {lane_index}, first pytest step at {min(pytest_indices)}"
         )
-        assert steps[lane_index]["run"] == e2e_script, (
-            f"ci.yml {job_name}: lane derivation must be the same script as e2e.yml's"
-        )
+        # e2e.yml hands the lane on through a BASH_ENV file (its workflow_run trigger makes
+        # a GITHUB_ENV write a zizmor github-env finding); ci.yml still uses GITHUB_ENV. The
+        # derivation itself must agree runner for runner.
+        for runner_name in ("agentbox-2", "agentbox-13", "windows-box-wsl", "windows-box-wsl-16"):
+            assert _emitted_lane(_run_script(steps[lane_index]["run"], runner_name)) == _emitted_lane(
+                _run_script(e2e_script, runner_name)
+            ), f"ci.yml {job_name}: lane derivation for {runner_name} differs from e2e.yml's"
 
 
 def test_lane_derivation_step_precedes_the_dynamic_pool_claim() -> None:
@@ -95,17 +100,17 @@ def test_lane_derivation_step_precedes_the_dynamic_pool_claim() -> None:
     )
 
 
-def _run_lane_script(runner_name: str | None) -> subprocess.CompletedProcess[str]:
-    steps = _e2e_job_steps("gate")
-    (lane_step,) = [step for step in steps if step.get("name") == LANE_STEP_NAME]
-    script = lane_step["run"]
+def _run_script(script: str, runner_name: str | None) -> subprocess.CompletedProcess[str]:
+    """Run a lane step; stdout gains whatever it wrote to GITHUB_ENV or the BASH_ENV lane file."""
     env = dict(os.environ)
     env.pop("RUNNER_NAME", None)
     if runner_name is not None:
         env["RUNNER_NAME"] = runner_name
-    with tempfile.NamedTemporaryFile("w", suffix=".env", delete=False) as github_env_file:
-        env["GITHUB_ENV"] = github_env_file.name
-    try:
+    with tempfile.TemporaryDirectory() as runner_temp:
+        github_env = Path(runner_temp) / "github.env"
+        github_env.write_text("", encoding="utf-8")
+        env["GITHUB_ENV"] = str(github_env)
+        env["RUNNER_TEMP"] = runner_temp
         result = subprocess.run(
             [posix_bash_or_skip(), "-c", script],
             env=env,
@@ -113,16 +118,39 @@ def _run_lane_script(runner_name: str | None) -> subprocess.CompletedProcess[str
             text=True,
             check=False,
         )
-        result.stdout += Path(github_env_file.name).read_text(encoding="utf-8")
+        result.stdout += github_env.read_text(encoding="utf-8")
+        lane_file = Path(runner_temp) / LANE_ENV_FILE
+        if lane_file.exists():
+            result.stdout += lane_file.read_text(encoding="utf-8")
         return result
-    finally:
-        Path(github_env_file.name).unlink(missing_ok=True)
+
+
+def _run_lane_script(runner_name: str | None) -> subprocess.CompletedProcess[str]:
+    steps = _e2e_job_steps("gate")
+    (lane_step,) = [step for step in steps if step.get("name") == LANE_STEP_NAME]
+    return _run_script(lane_step["run"], runner_name)
 
 
 def _emitted_lane(result: subprocess.CompletedProcess[str]) -> int:
-    match = re.search(r"^MUSIC_DJ_PORT_LANE=(\d+)$", result.stdout, re.MULTILINE)
-    assert match, f"no MUSIC_DJ_PORT_LANE written to GITHUB_ENV: {result.stdout!r}"
+    match = re.search(r"^(?:export )?MUSIC_DJ_PORT_LANE=(\d+)$", result.stdout, re.MULTILINE)
+    assert match, f"no MUSIC_DJ_PORT_LANE written to GITHUB_ENV or the lane file: {result.stdout!r}"
     return int(match.group(1))
+
+
+def test_e2e_lane_reaches_later_steps_through_bash_env_not_github_env() -> None:
+    """if an e2e job writes the lane to GITHUB_ENV again then zizmor's github-env audit goes
+    red (the workflow_run trigger), and if its BASH_ENV stops naming the lane file then
+    every later step runs unlaned"""
+    doc = yaml.safe_load((WORKFLOWS / "e2e.yml").read_text(encoding="utf-8"))
+    for job_name in E2E_JOBS:
+        job = doc["jobs"][job_name]
+        assert job["env"]["BASH_ENV"] == "${RUNNER_TEMP}/" + LANE_ENV_FILE, job_name
+        lane_run = next(step["run"] for step in job["steps"] if step.get("name") == LANE_STEP_NAME)
+        assert "GITHUB_ENV" not in lane_run, job_name
+        assert LANE_ENV_FILE in lane_run, job_name
+    result = _run_lane_script("agentbox-2")
+    assert result.returncode == 0, result.stderr
+    assert re.search(r"^export MUSIC_DJ_PORT_LANE=3$", result.stdout, re.MULTILINE), result.stdout
 
 
 def test_suffixed_runner_names_derive_lane_from_the_trailing_index() -> None:

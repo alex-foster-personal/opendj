@@ -26,6 +26,7 @@ The public signatures (``upsert_record``, ``publish_event``,
 ``upsert``, ``publish``, ``fetch_records`` re-exported for the two
 CLIs that used the old shim directly) are unchanged.
 """
+
 from __future__ import annotations
 
 import itertools
@@ -100,6 +101,7 @@ def set_event_bus(bus: EventBus | None) -> None:
 
 # --- connection -------------------------------------------------------
 
+
 def open_conn(db_path: Path | None = None) -> sqlite3.Connection:
     """Open the state DB read-write, applying Phase 5 and analysis schemas.
 
@@ -114,6 +116,7 @@ def open_conn(db_path: Path | None = None) -> sqlite3.Connection:
 
 # --- upsert -----------------------------------------------------------
 
+
 @dataclass
 class UpsertResult:
     inserted: bool
@@ -126,11 +129,28 @@ class UpsertResult:
 
 
 def _record_to_json(record: Any) -> str:
+    """The stored ``record_json``: the record with its waveform bands packed.
+
+    ``apps.analysis_waveform.packed`` stores the waveform lane's band lists as
+    base64 bytes (810 KB to about 160 KB a track); ``AnalysisRecord.from_json``
+    expands them, so every reader still sees float lists. Scalars are untouched,
+    so ``json_extract`` on bpm, key and the rest returns what it always did.
+    """
     maybe = getattr(record, "to_json", None)
     if callable(maybe):
-        return maybe()
-    data = asdict(record)
-    data["analyzed_at"] = datetime_to_utc_iso(data["analyzed_at"])
+        raw = maybe()
+    else:
+        data = asdict(record)
+        data["analyzed_at"] = datetime_to_utc_iso(data["analyzed_at"])
+        raw = json.dumps(data, sort_keys=True, separators=(",", ":"))
+    lanes = getattr(record, "lanes", None)
+    if not isinstance(lanes, dict) or "waveform" not in lanes:
+        return raw
+    from apps.analysis_waveform.packed import pack_record_lanes
+
+    data = json.loads(raw)
+    if not pack_record_lanes(data):
+        return raw
     return json.dumps(data, sort_keys=True, separators=(",", ":"))
 
 
@@ -171,9 +191,7 @@ def _ok_beatgrid_payload_from_lanes(lanes: dict[str, Any], label: str) -> dict[s
         return None
     payload = lane.get("payload")
     if not isinstance(payload, dict):
-        raise StoredRecordError(
-            f"{label} has an ok beatgrid lane with a payload of type {type(payload).__name__}"
-        )
+        raise StoredRecordError(f"{label} has an ok beatgrid lane with a payload of type {type(payload).__name__}")
     if "beats" not in payload:
         raise StoredRecordError(f"{label} ok beatgrid has no beats")
     beats = payload["beats"]
@@ -199,9 +217,7 @@ def _beatgrid_payload(raw: str, label: str) -> dict[str, Any] | None:
     return _ok_beatgrid_payload_from_lanes(lanes, label)
 
 
-def _untrusted_bar_phase_would_replace_trusted(
-    old_json: str, new_json: str, stable_id: str
-) -> bool:
+def _untrusted_bar_phase_would_replace_trusted(old_json: str, new_json: str, stable_id: str) -> bool:
     """True when a later beatgrid would replace a trusted one with an untrusted bar phase.
 
     Absent ``bar_phase_untrusted`` is trusted: grids written before the flag
@@ -217,9 +233,7 @@ def _untrusted_bar_phase_would_replace_trusted(
     return bar_phase_untrusted(new)
 
 
-def _served_beatgrid_json(
-    conn: sqlite3.Connection, stable_id: str, retired: set[tuple[str, str]]
-) -> str | None:
+def _served_beatgrid_json(conn: sqlite3.Connection, stable_id: str, retired: set[tuple[str, str]]) -> str | None:
     """The record JSON the canonical beatgrid pointer names, or None when nothing (current) is served."""
     pointer = canonical_pointer(conn, stable_id, "beatgrid")
     if pointer is None or pointer in retired:
@@ -328,16 +342,11 @@ def upsert(
                 (
                     candidate
                     for candidate in (
-                        row[0]
-                        if row is not None
-                        and (record.backend, record.backend_version) not in retired
-                        else None,
+                        row[0] if row is not None and (record.backend, record.backend_version) not in retired else None,
                         _served_beatgrid_json(conn, record.stable_id, retired),
                     )
                     if candidate is not None
-                    and _untrusted_bar_phase_would_replace_trusted(
-                        candidate, new_json, record.stable_id
-                    )
+                    and _untrusted_bar_phase_would_replace_trusted(candidate, new_json, record.stable_id)
                 ),
                 None,
             )
@@ -476,15 +485,13 @@ def fetch_records(
         if where:
             sql += " WHERE " + " AND ".join(where)
         rows = conn.execute(sql, params).fetchall()
-        return [
-            {"stable_id": r[0], "backend": r[1], "backend_version": r[2], "record_json": r[3]}
-            for r in rows
-        ]
+        return [{"stable_id": r[0], "backend": r[1], "backend_version": r[2], "record_json": r[3]} for r in rows]
     finally:
         conn.close()
 
 
 # --- high-level API (stable signatures for Phase 6 callers) ----------
+
 
 def upsert_record(
     record: AnalysisRecord,
@@ -513,9 +520,7 @@ def upsert_record(
         # tempo, so the event names the status and reason beside it: a
         # subscriber or audit reader must never read the sentinel as a
         # measured tempo (issue #5986).
-        bpm_status, bpm_reason = bpm_status_for(
-            record.bpm, record.duration_s, record.features_blob
-        )
+        bpm_status, bpm_reason = bpm_status_for(record.bpm, record.duration_s, record.features_blob)
         publish(
             event_type="analyze",
             payload={

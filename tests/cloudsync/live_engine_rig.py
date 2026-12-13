@@ -29,6 +29,7 @@ from apps.engine_core.app import create_app
 from apps.engine_core.config import EngineConfig
 from apps.engine_core.lock import EngineLock
 from tests.waits import (
+    bound_loopback,
     start_uvicorn_in_thread,
     stop_uvicorn_in_thread,
     uvicorn_startup_thread_died,
@@ -46,19 +47,6 @@ def free_port() -> int:
     with socket.socket() as probe:
         probe.bind(("127.0.0.1", 0))
         return int(probe.getsockname()[1])
-
-
-def bound_loopback() -> tuple[socket.socket, int]:
-    """A socket already bound to an OS-chosen loopback port, plus that port.
-
-    A server handed this socket (uvicorn ``sockets=[...]``) serves on a port no
-    other process can take in between. `free_port` released the port before the
-    server bound it, and main push CI run 37119163338 lost that race: the real
-    engine died with "address already in use" on 127.0.0.1:45673.
-    """
-    sock = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
-    sock.bind(("127.0.0.1", 0))
-    return sock, int(sock.getsockname()[1])
 
 
 def start_hanging_listener() -> tuple[socket.socket, threading.Thread, int]:

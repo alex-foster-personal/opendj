@@ -21,7 +21,6 @@ track store is a small in-test backend (the demo only lists and reads tracks).
 from __future__ import annotations
 
 import socket
-import threading
 import time
 from collections.abc import Callable, Iterator
 from typing import Any
@@ -46,6 +45,7 @@ from apps.webui.server import errors as server_errors
 from apps.webui.server.backend import NotFoundError, Page, Track
 from apps.webui.server.deps import get_read_state
 from apps.webui.server.routes import b2b_demo, b2b_peer, b2b_shout, link_tempo
+from tests.waits import serve_on_loopback
 
 pytestmark = [pytest.mark.requirement(f"B2BDEMO-0{n}") for n in range(1, 6)]
 
@@ -101,15 +101,9 @@ def served() -> Iterator[Callable[[FastAPI], str]]:
     servers: list[tuple[uvicorn.Server, FastAPI]] = []
 
     def start(app: FastAPI) -> str:
-        port = _free_port()
-        server = uvicorn.Server(uvicorn.Config(app, host="127.0.0.1", port=port, log_level="warning"))
-        threading.Thread(target=server.run, daemon=True).start()
-        deadline = time.monotonic() + 5
-        while not server.started:
-            assert time.monotonic() < deadline, "uvicorn did not start"
-            time.sleep(0.02)
+        url, server, _thread = serve_on_loopback(app, what="a b2b test app", log_level="warning")
         servers.append((server, app))
-        return f"http://127.0.0.1:{port}"
+        return url
 
     yield start
     for server, app in servers:
@@ -219,15 +213,18 @@ def test_demo_shout_arrives_and_the_demo_answers_the_users_shout(served: Any) ->
 
 def test_demo_drop_takes_link_peers_and_the_peer_channel_down_then_back(served: Any) -> None:
     url = served(_app())
-    _start(url, start_at_s=DROP_S - 1.0, speed=4.0)
-    _wait_for(lambda: _get(url, "/api/v1/link/clock").json().get("peers") == 0, 3, "Link peers 0")
+    # Real speed, not 4x: every read below must land INSIDE the drop, and at speed 4 the
+    # drop lasted 2.5 s. On a loaded nightly runner (windows-box-wsl-7, run 47733228254, Mon 7
+    # Dec 2026) one GET took longer than that, the poll never saw the drop and the test
+    # failed with "last=False". At speed 1 the drop lasts BACK_S - DROP_S = 10 s.
+    speed = 1.0
+    drop_s = (BACK_S - DROP_S) / speed
+    _start(url, start_at_s=DROP_S - 1.0, speed=speed)
+    _wait_for(lambda: _get(url, "/api/v1/link/clock").json().get("peers") == 0, 1.0 / speed + drop_s, "Link peers 0")
     down = _get(url, "/api/v1/b2b/peer/now-playing")
     assert down.status_code == 502 and down.json()["detail"]["code"] == "peer_error"
     assert _get(url, "/api/v1/b2b/demo").json()["dropped"] is True
-    # The drop lasts BACK_S - DROP_S script seconds (2.5 s at speed 4).
-    _wait_for(
-        lambda: _get(url, "/api/v1/link/clock").json().get("peers") == 1, (BACK_S - DROP_S) / 4 + 3, "Link peer back"
-    )
+    _wait_for(lambda: _get(url, "/api/v1/link/clock").json().get("peers") == 1, drop_s + 3, "Link peer back")
     assert _get(url, "/api/v1/b2b/peer/now-playing").status_code == 200
 
 

@@ -7,7 +7,12 @@ what else is using the disk. Here the budget is DERIVED from the volume: the
 cache may be as large as it likes so long as a floor stays free.
 
     floor  = max(floor_gib, floor_fraction * volume)      (20 GiB or 5%)
-    budget = cache + free - floor                         (never below 0)
+    budget = min(cache + free - floor, cap)               (never below 0)
+
+The cap (``max_cache_gib``, default 4 GiB, about 100 tracks of stems) is a
+fixed ceiling on top: a derived budget alone let stems grow to ~900 GiB on a
+1 TB disk. Going over the cap evicts through the same R2-gated LRU path as
+going under the floor, so every containment rule below still holds.
 
 Why 20 GiB or 5% (changed Thu 1 Oct 2026 from 30 GiB or 10%): the floor is
 what the REST of the machine needs free, not a comfort margin. Measured on the
@@ -52,6 +57,12 @@ Requirements (mini-PRD):
     [if] free disk is under the floor [then] status reports ``low_disk``
     [if] a setting is malformed [then ⛔️] loading raises, no silent default
     [if] status is read [then ⛔️] nothing is written
+  ✔︎ ✅ 🎯 STEM-17288 the cache never grows past a fixed cap (default 4 GiB).
+    [if] free disk is healthy but the cache exceeds the cap [then] R2-held
+      bundles are evicted LRU first until the cache fits the cap
+    [if] a bundle over the cap is local-only [then ⛔️] it is kept and queued
+    [if] no hydration source is armed [then ⛔️] nothing is evicted
+    [if] status is read [then] it reports ``cap_bytes``
 
 -Claude
 """
@@ -88,6 +99,7 @@ from apps.cloud.stem_cache_settings import (
     DEFAULT_ENFORCE_INTERVAL_S,
     DEFAULT_FLOOR_FRACTION,
     DEFAULT_FLOOR_GIB,
+    DEFAULT_MAX_CACHE_GIB,
     SETTINGS_FILENAME,
     StemCacheSettings,
     StemCacheSettingsError,
@@ -158,9 +170,12 @@ def derived_budget_bytes(cache_bytes: int, disk: DiskUsage, settings: StemCacheS
     that still leaves the floor free is ``cache + free - floor``.
     """
     budget = max(0, cache_bytes + disk.free_bytes - floor_bytes(disk.total_bytes, settings))
-    if settings.max_cache_gib is not None:
-        budget = min(budget, int(settings.max_cache_gib * GIB))
-    return budget
+    return min(budget, cap_bytes(settings))
+
+
+def cap_bytes(settings: StemCacheSettings) -> int:
+    """The fixed ceiling on the cache, whatever the disk would allow."""
+    return int(settings.max_cache_gib * GIB)
 
 
 # ----- upload queue --------------------------------------------------------------
@@ -703,6 +718,7 @@ def status(
         "shortfall_bytes": position.shortfall_bytes,
         "cache_bytes": position.cache_bytes,
         "budget_bytes": position.budget_bytes,
+        "cap_bytes": cap_bytes(position.settings),
         "over_budget_bytes": need,
         "bundle_count": len(bundles),
         "evictable_bundle_count": len(evictable),
@@ -727,6 +743,7 @@ __all__ = [
     "DEFAULT_ENFORCE_INTERVAL_S",
     "DEFAULT_FLOOR_FRACTION",
     "DEFAULT_FLOOR_GIB",
+    "DEFAULT_MAX_CACHE_GIB",
     "EVICTION_CLAIM_LOCK_DIR_NAME",
     "GIB",
     "IN_FLIGHT_MARKER",
@@ -740,6 +757,7 @@ __all__ = [
     "LocalBundle",
     "StemCacheSettings",
     "StemCacheSettingsError",
+    "cap_bytes",
     "claim_if_unchanged",
     "derived_budget_bytes",
     "enforce",

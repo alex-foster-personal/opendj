@@ -30,6 +30,9 @@ on:
       - scripts/build_engine_payload.py
       - scripts/payload_*.py
       - .github/workflows/license-gate.yml
+  # renovate-license-register.yml dispatches this on a Renovate branch after it
+  # commits the register, because its GITHUB_TOKEN push starts no pull_request run.
+  workflow_dispatch:
   push:
     branches: [main]
     paths:

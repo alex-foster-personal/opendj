@@ -60,6 +60,31 @@ def timed_call_tool_result(engine: Engine, tool: str, arguments: dict[str, Any])
     return asyncio.run(mcp_support.timed_call_tool_async(engine.lock_path, tool, arguments))
 
 
+def library_in_process(engine: Engine, monkeypatch: pytest.MonkeyPatch, arguments: dict[str, Any]) -> Any:
+    """One ``library`` call over an in-memory MCP session, with a load-tolerant engine read.
+
+    The tool reads the engine with ``MIRROR_TIMEOUT_S`` (10 s, pinned by
+    ``test_slow_engine_is_not_engine_down``). An unbounded ``/api/v1/tracks``
+    over the 8500-track fixture is the heaviest read here: about 4 s of call on a
+    quiet build-box, and over 10 s on loaded windows-box-wsl-14 (nightly dispatch run
+    47752037617, Mon 7 Dec 2026), which failed the page-size assertion as
+    ``engine_timeout``. A stdio server is another process, so its timeout cannot be
+    raised from here; in process it is raised to the hang guard. The result still
+    crosses the real MCP wire format, so the token estimate measures what an agent
+    receives.
+    """
+    mcp_server = pytest.importorskip("apps.opendj_cli.mcp_server")
+    client_module = pytest.importorskip("mcp.client.client")
+    monkeypatch.setattr(mcp_server, "MIRROR_TIMEOUT_S", THREAD_HANG_GUARD_S)
+    monkeypatch.setattr(mcp_server._state, "lock_path", engine.lock_path)
+
+    async def _call() -> Any:
+        async with client_module.Client(mcp_server.create_server()) as client:
+            return await client.call_tool("library", arguments)
+
+    return asyncio.run(_call())
+
+
 @pytest.mark.requirement("AGENT-11")
 def test_status_reports_lock_port(engine: Engine) -> None:
     """[if] Open DJ is running [then] status reports lock port and healthy engine, [else stop]."""
@@ -491,14 +516,12 @@ def test_no_unconverted_error_document_returns() -> None:
 
 
 @pytest.mark.requirement("AGENT-11")
-def test_library_get_tracks_default_page_is_bounded(big_library_engine: Engine) -> None:
+def test_library_get_tracks_default_page_is_bounded(big_library_engine: Engine, monkeypatch: pytest.MonkeyPatch) -> None:
     """[if] library GETs /tracks with no limit [then] the page stays under the MCP budget, [else stop].
     [if] library GETs /tracks with no limit against an 8500-track library
     [then] the wire result stays comfortably under the 25k-token MCP budget
     and says how to page the rest, [else stop]."""
-    result = call_tool_result(
-        big_library_engine, "library", {"method": "GET", "path": "/api/v1/tracks"}
-    )
+    result = library_in_process(big_library_engine, monkeypatch, {"method": "GET", "path": "/api/v1/tracks"})
     assert result.is_error is not True
     texts = [block.text for block in result.content if block.type == "text"]
     estimated_tokens = sum(len(t) for t in texts) // 4
@@ -558,21 +581,23 @@ def test_library_get_tracks_fields_projects_compact_rows(big_library_engine: Eng
 
 @pytest.mark.requirement("AGENT-11")
 def test_library_get_tracks_bounded_page_pages_with_a_real_cursor(
-    big_library_engine: Engine,
+    big_library_engine: Engine, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """[if] a bounded page returns a cursor [then] the next call pages with it, [else stop].
     [if] the auto-limited page's next_cursor is paged again [then] it
     returns fresh, distinct tracks: a real engine page, never a client-side
     truncated slice of the first, [else stop]."""
-    first = call_tool(big_library_engine, "library", {"method": "GET", "path": "/api/v1/tracks"})
+    first = tool_payload(
+        library_in_process(big_library_engine, monkeypatch, {"method": "GET", "path": "/api/v1/tracks"})
+    )
     first_ids = {item["stable_id"] for item in first["body"]["items"]}
     cursor = first["body"]["next_cursor"]
     assert cursor
 
-    second = call_tool(
-        big_library_engine,
-        "library",
-        {"method": "GET", "path": f"/api/v1/tracks?cursor={cursor}"},
+    second = tool_payload(
+        library_in_process(
+            big_library_engine, monkeypatch, {"method": "GET", "path": f"/api/v1/tracks?cursor={cursor}"}
+        )
     )
     second_ids = {item["stable_id"] for item in second["body"]["items"]}
     assert second_ids, "the next page must not be empty"

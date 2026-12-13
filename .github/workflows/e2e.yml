@@ -874,8 +874,21 @@ jobs:
       OPENBLAS_NUM_THREADS: "1"
       MKL_NUM_THREADS: "1"
       NUMBA_NUM_THREADS: "1"
+      # The port lane reaches every later bash step through this fixed file, which
+      # "Derive the worktree-port lane from the runner identity" writes with a
+      # validated integer. Not GITHUB_ENV: this workflow has a workflow_run trigger,
+      # where zizmor's github-env audit reads any env-file write as code execution.
+      # bash expands ${RUNNER_TEMP} itself and skips a missing file silently, so the
+      # steps before the lane step run as before. Every run step here is bash.
+      BASH_ENV: "${RUNNER_TEMP}/mdt-port-lane.env"
 
     steps:
+      # The job's start, for the root Playwright suite's deadline below. First step, so it
+      # reads within seconds of the job clock that `timeout-minutes: 40` counts.
+      - name: Record the gate job start
+        id: job-clock
+        run: echo "started=$(date +%s)" >> "$GITHUB_OUTPUT"
+
       # Pre-checkout hygiene for the persistent self-hosted workspace (#1338).
       # checkout cleans the tree as the runner user, so one root-owned file in
       # it fails the unlink with EACCES, dies at step 2, and skips every test
@@ -1016,7 +1029,8 @@ jobs:
           else
             lane=1
           fi
-          echo "MUSIC_DJ_PORT_LANE=${lane}" >> "$GITHUB_ENV"
+          [[ "$lane" =~ ^[0-9]+$ ]] || { echo "::error::derived lane ${lane} is not an integer" >&2; exit 1; }
+          printf 'export MUSIC_DJ_PORT_LANE=%s\n' "$lane" > "${RUNNER_TEMP:?RUNNER_TEMP must be set}/mdt-port-lane.env"
           echo "[OK] runner ${runner_name} -> MUSIC_DJ_PORT_LANE=${lane}"
 
       - name: Assert MUSIC_DJ_PORT_LANE is set
@@ -1640,6 +1654,10 @@ jobs:
           E2E_FOOTPRINTS_DIR: ${{ runner.temp }}/e2e-footprints
           E2E_MODE: ${{ needs.scope.outputs.e2e_mode }}
           E2E_SPECS: ${{ needs.scope.outputs.e2e_specs }}
+          JOB_STARTED: ${{ steps.job-clock.outputs.started }}
+          # The job's 40 min less this reserve: the verdict, the footprint map build and
+          # its upload run after this step and take well under a minute together.
+          ROOT_DEADLINE_RESERVE_S: "240"
         run: |
           set -uo pipefail
           rm -f "${RUNNER_TEMP:?RUNNER_TEMP must be set}/junit-e2e-root.xml"
@@ -1653,10 +1671,25 @@ jobs:
           else
             echo "[e2e-selection] full: running every root spec (mode=${E2E_MODE:-unset})"
           fi
+          # Stop before the job timeout, not at it (Sun 6 Dec 2026): a full root run (492
+          # tests) outgrew what the earlier gates leave of the 40 min, so every main run
+          # from Sat 28 Nov was cancelled mid-suite, the cancel skipped the footprint map
+          # steps, and durations-ledger.yml went red on a map 7 days stale. Stopped here,
+          # the step fails with rc 124 (the verdict never excuses it), and the map is still
+          # built: every spec the run did not reach is `unmeasured`, which the selector
+          # always runs. A process group kill, so the engine and Vite go with it.
+          [[ "${JOB_STARTED:-}" =~ ^[0-9]+$ ]] || { echo "::error::JOB_STARTED is unset or invalid (${JOB_STARTED:-empty})" >&2; exit 1; }
+          budget=$(( JOB_STARTED + 40 * 60 - ROOT_DEADLINE_RESERVE_S - $(date +%s) ))
+          (( budget >= 60 )) || budget=60
+          echo "[e2e-root] deadline in ${budget} s (job started $(( $(date +%s) - JOB_STARTED )) s ago)"
           set +e
-          pnpm test:e2e --output test-results/root-playwright --reporter=list,junit,./tests/e2e/support/footprint-reporter.ts ${spec_args[@]+"${spec_args[@]}"}
+          timeout --kill-after=20 "${budget}" \
+            pnpm test:e2e --output test-results/root-playwright --reporter=list,junit,./tests/e2e/support/footprint-reporter.ts ${spec_args[@]+"${spec_args[@]}"}
           rc=$?
           set -e
+          if [ "$rc" -eq 124 ] || [ "$rc" -eq 137 ]; then
+            printf '::error title=root Playwright stopped at its deadline::the root suite ran %s s, to %s s before the job timeout; specs it did not reach are unmeasured in the footprint map\n' "${budget}" "${ROOT_DEADLINE_RESERVE_S}"
+          fi
           echo "rc=${rc}" >> "$GITHUB_OUTPUT"
           exit "$rc"
 
@@ -1971,7 +2004,7 @@ jobs:
           fi
 
       # SHA-pinned to the v4 tag commit (resolved 2026-04-17), matching ci.yml.
-      - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
           # The pull request's pinned merge commit on a workflow_run; empty is the event's own sha.
           ref: ${{ needs.scope.outputs.checkout_ref }}
@@ -2014,7 +2047,7 @@ jobs:
           python-version: "3.11"
 
       - name: Setup uv
-        uses: astral-sh/setup-uv@d0d8abe699bfb85fec6de9f7adb5ae17292296ff # v6
+        uses: astral-sh/setup-uv@d0cc045d04ccac9d8b7881df0226f9e82c39688e # v6
         with:
           version: "0.13.7"
           # Hosted-only, like the pnpm cache (tests/scripts/test_ci_pnpm_cache_self_hosted.py).
@@ -2163,6 +2196,13 @@ jobs:
       OPENBLAS_NUM_THREADS: "1"
       MKL_NUM_THREADS: "1"
       NUMBA_NUM_THREADS: "1"
+      # The port lane reaches every later bash step through this fixed file, which
+      # "Derive the worktree-port lane from the runner identity" writes with a
+      # validated integer. Not GITHUB_ENV: this workflow has a workflow_run trigger,
+      # where zizmor's github-env audit reads any env-file write as code execution.
+      # bash expands ${RUNNER_TEMP} itself and skips a missing file silently, so the
+      # steps before the lane step run as before. Every run step here is bash.
+      BASH_ENV: "${RUNNER_TEMP}/mdt-port-lane.env"
 
     steps:
       # Pre-checkout hygiene for the persistent self-hosted workspace (#1338).
@@ -2287,7 +2327,8 @@ jobs:
           else
             lane=1
           fi
-          echo "MUSIC_DJ_PORT_LANE=${lane}" >> "$GITHUB_ENV"
+          [[ "$lane" =~ ^[0-9]+$ ]] || { echo "::error::derived lane ${lane} is not an integer" >&2; exit 1; }
+          printf 'export MUSIC_DJ_PORT_LANE=%s\n' "$lane" > "${RUNNER_TEMP:?RUNNER_TEMP must be set}/mdt-port-lane.env"
           echo "[OK] runner ${runner_name} -> MUSIC_DJ_PORT_LANE=${lane}"
 
       - name: Assert MUSIC_DJ_PORT_LANE is set

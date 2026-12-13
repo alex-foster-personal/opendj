@@ -2,11 +2,10 @@
 
 The probe caps each day but kept every day (778 MB, 69 files on silver). At each
 rotation it now looks for ``opendj-performance-*.jsonl`` files last written more
-than 14 days ago. By default that is a DRY RUN: one line names what it would move
-and how many bytes. Only ``--retention-apply`` or ``MDT_AGE_RETENTION=apply`` acts,
-and acting renames each file into the user's Trash (``~/.Trash`` on macOS), so it
-can be put back. A file on another volume, or a platform with no Trash here, is
-left where it is. Nothing but that one name pattern in the output dir is touched.
+than 14 days ago and DELETES them (they are regenerable logs; the Trash would keep
+the bytes on disk). That is the default (PLATFORM-17287). ``MDT_AGE_RETENTION=dry-run``
+(or ``off``) opts out: one line then names what it would delete and how many bytes.
+Nothing but that one name pattern in the output dir is touched.
 
 Runs under ``/usr/bin/python3`` 3.9: no 3.10+ runtime syntax.
 """
@@ -14,13 +13,13 @@ Runs under ``/usr/bin/python3`` 3.9: no 3.10+ runtime syntax.
 from __future__ import annotations
 
 import os
-import sys
 import time
 from collections.abc import Callable
 from pathlib import Path
 
 RETENTION_DAYS = 14
 ENV_APPLY = "MDT_AGE_RETENTION"
+OPT_OUT_VALUES = frozenset({"dry-run", "dryrun", "off", "0", "false", "no"})
 DAILY_GLOB = "opendj-performance-*.jsonl"
 
 
@@ -38,33 +37,16 @@ def expired_daily_files(output_dir: Path, now: float, max_age_days: float = RETE
     return found
 
 
-def mac_trash_dir() -> Path | None:
-    """The macOS user Trash, or None where this package knows no Trash."""
-
-    return Path.home() / ".Trash" if sys.platform == "darwin" else None
-
-
-def _move_into(trash: Path, path: Path) -> None:
-    stem, suffix = path.stem, path.suffix
-    for n in range(10_000):
-        target = trash / (path.name if n == 0 else f"{stem} {n + 1}{suffix}")
-        if not target.exists():
-            os.rename(path, target)
-            return
-    raise FileExistsError(f"no free name for {path.name} in {trash}")
-
-
 def prune_old_daily_jsonl(
     output_dir: Path,
     *,
     apply: bool | None = None,
     now: float | None = None,
-    trash_dir: Callable[[], Path | None] | None = None,
     emit: Callable[[str], None] = print,
 ) -> list[Path]:
-    """Dry-run or move to the Trash the daily JSONL older than 14 days; returns what was moved."""
+    """Delete (or, opted out, only report) the daily JSONL older than 14 days; returns what was deleted."""
 
-    act = os.environ.get(ENV_APPLY, "").strip().lower() == "apply" if apply is None else apply
+    act = os.environ.get(ENV_APPLY, "").strip().lower() not in OPT_OUT_VALUES if apply is None else apply
     try:
         expired = expired_daily_files(output_dir, time.time() if now is None else now)
     except OSError as exc:
@@ -76,26 +58,22 @@ def prune_old_daily_jsonl(
     names = ", ".join(path.name for path, _ in expired)
     if not act:
         emit(
-            f"[probe] age retention dry run ({ENV_APPLY}=apply or --retention-apply to act): "
-            f"would move {len(expired)} file(s), {mib:.1f} MiB, to the Trash: {names}"
+            f"[probe] age retention dry run ({ENV_APPLY} is set to opt out): "
+            f"would delete {len(expired)} file(s), {mib:.1f} MiB: {names}"
         )
         return []
-    trash = (trash_dir or mac_trash_dir)()
-    if trash is None or not trash.is_dir():
-        emit(f"[probe] age retention kept {len(expired)} file(s): no Trash here, nothing removed")
-        return []
-    moved: list[Path] = []
+    deleted: list[Path] = []
     freed = 0
     for path, size in expired:
         try:
-            _move_into(trash, path)
+            path.unlink()
         except OSError as exc:
             emit(f"[probe] age retention kept {path.name}: {exc}")
             continue
-        moved.append(path)
+        deleted.append(path)
         freed += size
     emit(
-        f"[probe] age retention moved {len(moved)} file(s) older than {RETENTION_DAYS} days "
-        f"to the Trash, freed {freed / (1024 * 1024):.1f} MiB ({freed} bytes) once it is emptied"
+        f"[probe] age retention deleted {len(deleted)} file(s) older than {RETENTION_DAYS} days, "
+        f"freed {freed / (1024 * 1024):.1f} MiB ({freed} bytes)"
     )
-    return moved
+    return deleted

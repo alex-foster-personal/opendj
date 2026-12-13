@@ -62,9 +62,10 @@ def test_budget_is_derived_from_free_disk_not_a_fixed_number():
     """[if] free disk changes [then] the budget moves with it, [else stop].
 
     MUTATION TARGET: return a constant from ``derived_budget_bytes`` and the
-    second assertion goes red.
+    second assertion goes red. The cap is lifted out of the way here: this
+    test is about the floor-derived half of the budget.
     """
-    settings = StemCacheSettings()
+    settings = StemCacheSettings(max_cache_gib=10_000.0)
     cache = 62 * GIB
     roomy = budget.derived_budget_bytes(cache, disk_usage(free=100 * GIB), settings)
     tight = budget.derived_budget_bytes(cache, disk_usage(free=4 * GIB), settings)
@@ -535,3 +536,92 @@ def test_the_eviction_hash_reads_a_part_through_the_shared_read_seam(tmp_path: P
     with pytest.raises(OSError):
         enforce(stems_dir, data_dir, index={"linked": entry}, disk=disk_usage(free=0))
     assert part.is_symlink() and target.exists()
+
+
+# --- the fixed cache cap (STEM-17288) --------------------------------------------
+
+
+def _cap_just_under(stems_dir: Path, *sids: str) -> StemCacheSettings:
+    """A cap (in GiB) that holds exactly the named bundles and not one byte more."""
+    return StemCacheSettings(max_cache_gib=sum(bundle_bytes(stems_dir, sid) for sid in sids) / GIB)
+
+
+@pytest.mark.requirement("STEM-17288")
+def test_default_cap_is_four_gib_and_bounds_a_roomy_disk():
+    """[if] nothing is configured [then] the budget never exceeds 4 GiB, however much disk is free, [else stop].
+
+    MUTATION TARGET: default ``max_cache_gib`` back to None and the 1 TB disk
+    budget is about 900 GiB.
+    """
+    defaults = StemCacheSettings()
+    assert defaults.max_cache_gib == budget.DEFAULT_MAX_CACHE_GIB == 4.0
+    assert budget.derived_budget_bytes(GIB, disk_usage(free=900 * GIB), defaults) == 4 * GIB
+
+
+@pytest.mark.requirement("STEM-17288")
+def test_cache_over_the_cap_on_a_healthy_disk_evicts_lru_down_to_the_cap(tmp_path: Path):
+    """[if] free disk is far above the floor but the cache exceeds the cap [then] R2-held bundles go LRU first until it fits, [else stop]."""
+    stems_dir, data_dir = tmp_path / "stems", tmp_path / "data"
+    index = {
+        sid: make_bundle(stems_dir, sid, atime=atime)
+        for sid, atime in (("oldest", 1_000_000), ("middle", 2_000_000), ("newest", 3_000_000))
+    }
+    settings = _cap_just_under(stems_dir, "middle", "newest")
+
+    report = enforce(stems_dir, data_dir, index=index, disk=disk_usage(free=300 * GIB), settings=settings)
+
+    assert report.state == "healthy"
+    assert report.evicted_stable_ids == ("oldest",)
+    assert not (stems_dir / "oldest").exists()
+    assert (stems_dir / "middle").exists() and (stems_dir / "newest").exists()
+
+
+@pytest.mark.requirement("STEM-17288")
+def test_local_only_bundle_over_the_cap_is_kept_and_queued(tmp_path: Path):
+    """[if] the cache is over the cap and the oldest bundle is not in R2 [then] it stays queued, the next R2-held one goes, [else stop]."""
+    stems_dir, data_dir = tmp_path / "stems", tmp_path / "data"
+    make_bundle(stems_dir, "local-only-oldest", atime=1_000_000)
+    index = {"indexed": make_bundle(stems_dir, "indexed", atime=2_000_000)}
+    settings = StemCacheSettings(max_cache_gib=0.0)
+
+    report = enforce(stems_dir, data_dir, index=index, disk=disk_usage(free=300 * GIB), settings=settings)
+
+    assert (stems_dir / "local-only-oldest").exists()
+    assert report.evicted_stable_ids == ("indexed",)
+    assert "local-only-oldest" in report.queued_for_upload
+    assert report.blocked_reason == budget.BLOCKED_NOTHING_EVICTABLE
+
+
+@pytest.mark.requirement("STEM-17288")
+def test_over_the_cap_evicts_nothing_when_this_machine_cannot_rehydrate(tmp_path: Path):
+    """[if] the cache is over the cap and no hydration source is armed [then] nothing is evicted, [else stop]."""
+    stems_dir, data_dir = tmp_path / "stems", tmp_path / "data"
+    index = {"old": make_bundle(stems_dir, "old", atime=1_000_000)}
+
+    report = enforce(
+        stems_dir,
+        data_dir,
+        index=index,
+        disk=disk_usage(free=300 * GIB),
+        settings=StemCacheSettings(max_cache_gib=0.0),
+        can_rehydrate=False,
+    )
+
+    assert report.evicted_stable_ids == ()
+    assert (stems_dir / "old").exists()
+    assert report.blocked_reason == budget.BLOCKED_HYDRATION_NOT_ARMED
+
+
+@pytest.mark.requirement("STEM-17288")
+def test_status_reports_the_cap(tmp_path: Path):
+    """[if] status is read [then] it carries cap_bytes, the default 4 GiB or the configured cap, [else stop]."""
+    stems_dir, data_dir = tmp_path / "stems", tmp_path / "data"
+    kwargs = {"data_dir": data_dir, "index": {}, "protected": frozenset(), "can_rehydrate": True}
+
+    default = budget.status(stems_dir, disk=disk_usage(free=300 * GIB), **kwargs)
+    assert default["cap_bytes"] == 4 * GIB
+    assert default["budget_bytes"] == 4 * GIB
+
+    budget.save_settings(data_dir, StemCacheSettings(max_cache_gib=10.0))
+    configured = budget.status(stems_dir, disk=disk_usage(free=300 * GIB), **kwargs)
+    assert configured["cap_bytes"] == 10 * GIB

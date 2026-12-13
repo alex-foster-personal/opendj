@@ -58,6 +58,12 @@ def export_analysis(data_dir: Path, stable_id: str) -> dict[str, Any]:
     for row in sorted(rows, key=lambda r: (r["backend"], r["backend_version"])):
         record = json.loads(row["record_json"])
         record["stable_id"] = ""
+        # Packs keep the float band lists older builds read (packed.py is storage only).
+        waveform = (record.get("lanes") or {}).get("waveform")
+        if isinstance(waveform, dict) and isinstance(waveform.get("payload"), dict):
+            from apps.analysis_waveform.packed import expand_payload
+
+            waveform["payload"] = expand_payload(waveform["payload"])
         records.append(record)
     if not records:
         raise StarterPackError("analysis_missing", f"no analysis stored for {stable_id}; the pack would re-analyse")

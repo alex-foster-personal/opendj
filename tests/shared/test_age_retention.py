@@ -23,7 +23,6 @@ from apps.shared.state import paths as state_paths
 from apps.spotify.state_writer import backup_state_db, emit_reversal_script
 from apps.webui.server.client_logs import append_json_record, daily_log_path
 from scripts.diagnostics import opendj_performance_probe as probe
-from scripts.diagnostics import probe_retention
 
 pytestmark = pytest.mark.requirement("PLATFORM-14956")
 
@@ -54,8 +53,6 @@ def _write(path: Path, size: int, days: float) -> Path:
 def trash(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> TrashBin:
     bin_ = TrashBin(files_dir=tmp_path / "Trash" / "files", info_dir=tmp_path / "Trash" / "info")
     monkeypatch.setattr(age_retention, "local_trash_bin", lambda: bin_)
-    (tmp_path / "MacTrash").mkdir()
-    monkeypatch.setattr(probe_retention, "mac_trash_dir", lambda: tmp_path / "MacTrash")
     return bin_
 
 
@@ -167,46 +164,98 @@ def test_retention_over_a_data_dir_never_touches_stems_state_db_or_analysis(data
     assert not any(p.exists() for p in gone)
 
 
-def test_a_new_daily_webui_log_ages_out_the_old_days(
-    tmp_path: Path, trash: TrashBin, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    """[if] the first record of a new day is logged with apply on [then] logs over 14 days move, [else stop]."""
+@pytest.mark.requirement("PLATFORM-17287")
+def test_a_new_daily_webui_log_deletes_the_old_days_by_default(tmp_path: Path, trash: TrashBin) -> None:
+    """[if] the first record of a new day is logged, env unset [then] logs over 14 days are deleted, [else stop]."""
 
     logs = tmp_path / "logs"
     old = _write(logs / "webui-visitors-2026-10-01.log", 50, 40)
+    day13 = _write(logs / "webui-visitors-2026-11-01.log", 50, 13)
     recent = _write(logs / "webui-visitors-2026-11-10.log", 50, 3)
     other = _write(logs / "engine.log", 50, 40)
-    monkeypatch.setenv(age_retention.ENV_APPLY, "apply")
 
     assert append_json_record(daily_log_path(logs, "webui-visitors", time.gmtime()), {"a": 1})
 
-    assert not old.exists() and recent.exists() and other.exists()
+    assert not old.exists() and day13.exists() and recent.exists() and other.exists()
+    assert not trash.files_dir.exists(), "logs are unlinked, never moved to the Trash"
+
+
+@pytest.mark.requirement("PLATFORM-17287")
+@pytest.mark.parametrize("value", ["dry-run", "off"])
+def test_the_env_opt_out_makes_log_retention_a_dry_run(
+    tmp_path: Path, trash: TrashBin, monkeypatch: pytest.MonkeyPatch, value: str
+) -> None:
+    """[if] MDT_AGE_RETENTION opts out [then] old daily logs and telemetry stay, [else stop]."""
+
+    logs = tmp_path / "logs"
+    old = _write(logs / "webui-visitors-2026-10-01.log", 50, 40)
+    metrics = _write(logs / "telemetry-metrics-2026-10-01.jsonl", 50, 40)
+    monkeypatch.setenv(age_retention.ENV_APPLY, value)
+
+    reports = [age_retention.prune_daily_logs(logs), age_retention.prune_telemetry_metrics(logs)]
+
+    assert old.exists() and metrics.exists()
+    assert all(r.applied is False and len(r.expired) == 1 for r in reports)
+
+
+@pytest.mark.requirement("PLATFORM-17287")
+def test_telemetry_metrics_older_than_14_days_are_deleted_at_the_first_write(tmp_path: Path) -> None:
+    """[if] the metrics aggregator writes its first local row [then] days over 14 are deleted, [else stop]."""
+
+    from apps.shared.telemetry.metrics import MetricsAggregator
+
+    logs = tmp_path / "logs"
+    old = _write(logs / "telemetry-metrics-2026-10-01.jsonl", 50, 40)
+    recent = _write(logs / "telemetry-metrics-2026-11-10.jsonl", 50, 3)
+    agg = MetricsAggregator()
+    agg.log_dir = logs
+
+    agg._write_local([{"name": "x"}], time.time())
+
+    assert not old.exists() and recent.exists()
+
+
+@pytest.mark.requirement("PLATFORM-17287")
+def test_spotify_backups_stay_a_dry_run_when_logs_act_by_default(data_dir: Path, trash: TrashBin) -> None:
+    """[if] env is unset [then] old backups stay put while old logs go, [else stop]."""
+
+    backups = data_dir / "spotify" / "backups"
+    old = _write(backups / "state-20261001T000000Z.db", 100, 40)
+    _write(backups / "state-20261112T000000Z.db", 100, 1)
+    log_ = _write(data_dir / "logs" / "webui-visitors-2026-10-01.log", 50, 40)
+
+    backup_report = age_retention.prune_spotify_backups(backups)
+    age_retention.prune_daily_logs(data_dir / "logs")
+
+    assert old.exists() and backup_report.applied is False
+    assert not log_.exists()
 
 
 @pytest.mark.requirement("PLATFORM-14957")
-def test_the_probe_trashes_old_daily_jsonl_at_its_next_rotation(tmp_path: Path, trash: TrashBin) -> None:
-    """[if] a diagnostics JSONL file is older than 14 days [then] the probe's next rotation moves it, [else stop]."""
+@pytest.mark.requirement("PLATFORM-17287")
+def test_the_probe_deletes_old_daily_jsonl_at_its_next_rotation_by_default(tmp_path: Path) -> None:
+    """[if] a diagnostics JSONL file is older than 14 days [then] the probe's next rotation deletes it, [else stop]."""
 
     out = tmp_path / "OpenDJ Diagnostics" / "performance"
     old = _write(out / "opendj-performance-2026-10-01.jsonl", 1000, 40)
     recent = _write(out / "opendj-performance-2026-11-10.jsonl", 1000, 3)
-    args = probe._parse_args(["--output-dir", str(out), "--max-samples", "1", "--deep-every", "0", "--retention-apply"])
+    args = probe._parse_args(["--output-dir", str(out), "--max-samples", "1", "--deep-every", "0"])
 
     # object() has no sample(): the loop records the real probe-error record, as in production.
     assert probe._run_sampling_loop(object(), args) == 0
 
     assert not old.exists() and recent.exists()
-    assert (tmp_path / "MacTrash" / old.name).exists()
 
 
-@pytest.mark.requirement("PLATFORM-14957")
-def test_the_probe_only_reports_without_the_flag(
-    tmp_path: Path, trash: TrashBin, capsys: pytest.CaptureFixture[str]
+@pytest.mark.requirement("PLATFORM-17287")
+def test_the_probe_only_reports_when_opted_out(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    """[if] the probe rotates without --retention-apply [then] it names old files and moves none, [else stop]."""
+    """[if] MDT_AGE_RETENTION=dry-run [then] the probe names old files and deletes none, [else stop]."""
 
     out = tmp_path / "performance"
     old = _write(out / "opendj-performance-2026-10-01.jsonl", 1000, 40)
+    monkeypatch.setenv(age_retention.ENV_APPLY, "dry-run")
     args = probe._parse_args(["--output-dir", str(out), "--max-samples", "1", "--deep-every", "0"])
 
     assert probe._run_sampling_loop(object(), args) == 0
@@ -234,7 +283,7 @@ def test_the_cli_over_a_data_dir_moves_only_the_three_patterns(
     argv += ["--webui-log-dir", str(data_dir / "logs"), "--webui-log-dir", str(data_dir / "analysis")]
 
     assert age_retention.main(argv) == 0
-    assert "dry run: would move 3 file(s)" in capsys.readouterr().out
+    assert "dry run: would remove 3 file(s)" in capsys.readouterr().out
     assert all(p.exists() for p in gone)
 
     assert age_retention.main([*argv, "--apply"]) == 0

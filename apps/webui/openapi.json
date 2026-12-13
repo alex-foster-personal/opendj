@@ -45735,6 +45735,7 @@
                 "type": "null"
               }
             ],
+            "description": "Hard cap on the cache, GiB; omit or null to leave it unchanged (default 4 GiB)",
             "title": "Max Cache Gib"
           }
         },
@@ -45764,16 +45765,9 @@
             "type": "number"
           },
           "max_cache_gib": {
-            "anyOf": [
-              {
-                "type": "number"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "description": "Optional hard cap on the cache, GiB",
-            "title": "Max Cache Gib"
+            "description": "Hard cap on the cache, GiB; 4 GiB by default, and a stored null means the default",
+            "title": "Max Cache Gib",
+            "type": "number"
           }
         },
         "required": [
@@ -45817,6 +45811,11 @@
             "description": "Whether a hydration source is armed",
             "title": "Can Rehydrate",
             "type": "boolean"
+          },
+          "cap_bytes": {
+            "description": "Fixed ceiling on the cache, bytes (max_cache_gib, 4 GiB by default)",
+            "title": "Cap Bytes",
+            "type": "integer"
           },
           "disk_free_bytes": {
             "title": "Disk Free Bytes",
@@ -45932,6 +45931,7 @@
           "shortfall_bytes",
           "cache_bytes",
           "budget_bytes",
+          "cap_bytes",
           "over_budget_bytes",
           "bundle_count",
           "evictable_bundle_count",
@@ -94808,7 +94808,7 @@
         ]
       },
       "put": {
-        "description": "Override the floor, the optional cap, the tick interval or auto-evict.\nOmitted fields keep their stored value; ``clear_max_cache_gib`` removes\nthe cap (``null`` cannot, because it already means \"leave unchanged\").",
+        "description": "Override the floor, the optional cap, the tick interval or auto-evict.\nOmitted fields keep their stored value; ``clear_max_cache_gib`` restores\nthe 4 GiB default cap (``null`` cannot, because it already means \"leave unchanged\").",
         "operationId": "put_stem_cache_settings_api_v1_stems_cache_settings_put",
         "requestBody": {
           "content": {

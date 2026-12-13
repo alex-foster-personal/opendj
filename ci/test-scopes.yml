@@ -86,6 +86,7 @@ helper_carried_paths:
   - "apps/analysis_waveform/decode.py"
   - "apps/analysis_waveform/lane_payload.py"
   - "apps/analysis_waveform/native.py"
+  - "apps/analysis_waveform/packed.py"
   - "apps/analysis_waveform/version.py"
   - "apps/cloud/__init__.py"
   - "apps/cloud/asset_store.py"

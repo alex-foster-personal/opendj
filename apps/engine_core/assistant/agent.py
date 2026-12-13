@@ -569,9 +569,9 @@ def warm(upstream: Upstream) -> None:
     Called when the panel reads status. A warm-up failure is logged and
     changes nothing: the turn itself still connects and reports its own error.
     """
+    client = _POOL.get()  # first: a new loop or closed client resets warmed_at, so its pool is warmed too
     if time.perf_counter() - _POOL.warmed_at < WARM_EVERY_S:
         return
-    client = _POOL.get()
     _POOL.warmed_at = time.perf_counter()
 
     async def _open() -> None:

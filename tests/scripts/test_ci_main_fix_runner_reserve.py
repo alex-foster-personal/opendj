@@ -90,6 +90,7 @@ from tests.scripts.ci_runner_routes import (
     REPAIR_ROUTED_JOBS,
     SHARD_TAIL,
     without_main_fix,
+    without_nightly_pool,
     without_train,
 )
 from tests.scripts.test_ci_trunk_agentbox_pool import (
@@ -168,6 +169,8 @@ def test_every_job_carries_the_repair_reserve_once_after_the_main_push_reserve(j
     """[if] a job drops, doubles or misplaces the repair guard [then] fail, [else stop]."""
     raw = _raw_runs_on(job_id)
     assert raw == REPAIR_ROUTED_JOBS[job_id], f"job {job_id!r} runs-on changed shape, got: {raw}"
+    # The nightly pool (Mon 7 Dec 2026) precedes both on `test`; it never fires on a PR or push.
+    raw = without_nightly_pool(raw)
     assert raw.count("vars.CI_RUNS_ON_MAIN_FIX") == 1, raw
     assert raw.count(MAIN_FIX_DISJUNCT) == 1, raw
     if MAIN_RESERVE_DISJUNCT in raw:

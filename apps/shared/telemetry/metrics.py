@@ -338,6 +338,10 @@ class MetricsAggregator:
         day = time.strftime("%Y-%m-%d", time.gmtime(now))
         if day != self._local_day:
             self._local_day, self._local_rows = day, 0
+            # A new day (or a fresh start) is the rotation: delete days over 14 (issue #14919).
+            from apps.shared.age_retention import prune_telemetry_metrics
+
+            prune_telemetry_metrics(log_dir)
         room = MAX_LOCAL_ROWS_PER_DAY - self._local_rows
         if room <= 0:
             return []
