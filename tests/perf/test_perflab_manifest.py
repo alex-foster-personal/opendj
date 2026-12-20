@@ -936,7 +936,52 @@ def _install_not_of_this_lock(frontend: Path) -> str | None:
             f"UNAVAILABLE: node_modules/.pnpm holds {shown}, which no package of this lock links to "
             "(left by an earlier install of another lock), so node_modules is not only an install of this lock"
         )
+    stale = _stale_hidden_hoist(frontend / "node_modules")
+    if stale:
+        shown = ", ".join(stale[:3]) + (f" and {len(stale) - 3} more" if len(stale) > 3 else "")
+        return (
+            f"UNAVAILABLE: node_modules/.pnpm/node_modules (pnpm's hidden hoist) differs from the "
+            f"hoistedDependencies pnpm recorded in node_modules/.modules.yaml: {shown} "
+            "(left by an install of another lock), so node_modules is not only an install of this lock"
+        )
     return None
+
+
+def _stale_hidden_hoist(nm: Path) -> list[str]:
+    """How the hidden hoist on disk (the links in node_modules/.pnpm/node_modules)
+    differs from pnpm's own record of what it hoisted privately
+    (hoistedDependencies in node_modules/.modules.yaml): a link the record lacks,
+    a recorded link that is missing, or a link into another version's store
+    directory. Only the hoist's links are compared; package files are not, so a
+    modified package still fails the install check."""
+    hoist = nm / ".pnpm/node_modules"
+    record = nm / ".modules.yaml"
+    hoisted: dict = {}  # no record: pnpm hoisted nothing, so any hoist link is stale
+    if record.is_file():
+        try:
+            hoisted = json.loads(record.read_text(encoding="utf-8")).get("hoistedDependencies") or {}
+        except (ValueError, AttributeError) as e:  # pnpm 11 writes it as JSON
+            return [f"{record.name} is unreadable ({e})"]
+    want: dict[str, str] = {}  # alias -> store directory prefix of its depPath
+    for dep_path, aliases in hoisted.items():
+        for alias, kind in (aliases or {}).items():
+            if kind == "private":
+                want[alias] = dep_path.split("(")[0].replace("/", "+")
+    have: dict[str, str] = {}
+    for link in _symlinks(hoist):
+        target = Path(os.path.normpath(link.parent / os.readlink(link)))
+        try:
+            have[link.relative_to(hoist).as_posix()] = target.relative_to(nm / ".pnpm").parts[0]
+        except (ValueError, IndexError):
+            have[link.relative_to(hoist).as_posix()] = str(target)
+    out = [f"{a} is not in the record" for a in sorted(have.keys() - want.keys())]
+    out += [f"{a} is missing" for a in sorted(want.keys() - have.keys())]
+    out += [
+        f"{a} links to {have[a]}, not {want[a]}"
+        for a in sorted(want.keys() & have.keys())
+        if have[a] != want[a] and not have[a].startswith(want[a] + "_")
+    ]
+    return out
 
 
 def _symlinks(d: Path) -> list[Path]:
@@ -1023,6 +1068,54 @@ def test_the_install_precondition_refuses_a_store_dir_another_lock_left(tmp_path
     orphan.mkdir(parents=True)
     reason = _install_not_of_this_lock(tmp_path)
     assert reason is not None and "@babel+core@7.29.7_supports-color@10.2.2, which no package" in reason, reason
+
+
+def test_the_install_precondition_refuses_a_hidden_hoist_another_lock_left(tmp_path: Path) -> None:
+    """Seen on agbox3-9 (nightly run 50216787854, shard 3): .pnpm/lock.yaml is this
+    lock, yet the hidden hoist (node_modules/.pnpm/node_modules) still holds the
+    previous lock's links, so the install check reported @rolldown/pluginutils
+    removed and fdir changed. pnpm records what it hoisted in .modules.yaml, so the
+    precondition compares the hoist with that record. Control: a hoist that
+    matches the record is an install of the lock."""
+    nm = tmp_path / "node_modules"
+    store = nm / ".pnpm"
+    (tmp_path / "pnpm-lock.yaml").write_text("lock-a\n", encoding="utf-8")
+    store.mkdir(parents=True)
+    (store / "lock.yaml").write_text("lock-a\n", encoding="utf-8")
+    for d, pkg in (
+        ("vite@7.0.0", "vite"),
+        ("fdir@6.5.0_picomatch@4.0.3", "fdir"),
+        ("@types+estree@1.0.8", "@types/estree"),
+    ):
+        (store / d / "node_modules" / pkg).mkdir(parents=True)
+    (nm / "vite").symlink_to(Path(".pnpm/vite@7.0.0/node_modules/vite"))
+    for d, pkg in (("fdir@6.5.0_picomatch@4.0.3", "fdir"), ("@types+estree@1.0.8", "@types/estree")):
+        (store / "vite@7.0.0/node_modules" / pkg).parent.mkdir(parents=True, exist_ok=True)
+        (store / "vite@7.0.0/node_modules" / pkg).symlink_to(
+            Path(os.path.relpath(store / d / "node_modules" / pkg, (store / "vite@7.0.0/node_modules" / pkg).parent))
+        )
+    hoist = store / "node_modules"
+    (hoist / "@types").mkdir(parents=True)
+    (hoist / "fdir").symlink_to(Path("../fdir@6.5.0_picomatch@4.0.3/node_modules/fdir"))
+    (hoist / "@types/estree").symlink_to(Path("../../@types+estree@1.0.8/node_modules/@types/estree"))
+    record = {
+        "hoistedDependencies": {
+            "fdir@6.5.0(picomatch@4.0.3)": {"fdir": "private"},
+            "@types/estree@1.0.8": {"@types/estree": "private"},
+        }
+    }
+    (nm / ".modules.yaml").write_text(json.dumps(record), encoding="utf-8")
+    assert _install_not_of_this_lock(tmp_path) is None  # control: the hoist matches pnpm's record
+    # the previous lock's hoist: fdir at another version, a link this lock does not hoist
+    record["hoistedDependencies"] = {
+        "fdir@6.4.0(picomatch@4.0.3)": {"fdir": "private"},
+        "@types/estree@1.0.8": {"@types/estree": "private"},
+        "@rolldown/pluginutils@1.0.0": {"@rolldown/pluginutils": "private"},
+    }
+    (nm / ".modules.yaml").write_text(json.dumps(record), encoding="utf-8")
+    reason = _install_not_of_this_lock(tmp_path)
+    assert reason is not None and "hidden hoist" in reason, reason
+    assert "@rolldown/pluginutils is missing" in reason and "fdir links to fdir@6.5.0_picomatch@4.0.3" in reason, reason
 
 
 def test_pnpm_store_status_is_read_against_the_worktrees_own_build_and_patch_config(
