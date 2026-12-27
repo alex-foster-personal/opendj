@@ -9,12 +9,12 @@ reaching the root step, and the Trunk quarantine verdict keeps reading the same 
 
 Regression lines:
   - [if] the scope job stops publishing `e2e_mode` and `e2e_specs`, or computes them on
-    a non-PR event, or without the fetched map and the kill switch [then] fail.
+    a run with no change set, or without the fetched map and the kill switch [then] fail.
   - [if] the root step stops appending the selection in affected mode, or appends anything
     in full mode, or loses the footprint reporter or E2E_FOOTPRINTS_DIR [then] fail.
   - [if] the root step's JUnit path or the verdict step after it changes [then] the Trunk
     quarantine verdict reads another report, so fail.
-  - [if] a PR run or a red root run builds or uploads a footprint map [then] a partial run
+  - [if] a PR run or a narrowed hourly run builds or uploads a footprint map [then] a partial run
     becomes the published map, so fail.
   - [if] durations-ledger.yml stops publishing the map to ci-data-e2e [then] fail.
   - [if] an always-run spec is missing from disk or ignored by the root config [then] the
@@ -29,8 +29,8 @@ from pathlib import Path
 import pytest
 import yaml
 
-from scripts.ci_e2e_selection import ALL_GATES, ALWAYS_RUN_NAME, GATES_AFTER_THE_MAP, STATIC_GATES, always_run_specs
-from scripts.e2e_footprints_refresh import GATES
+from scripts.ci_e2e_selection import ALL_GATES, ALWAYS_RUN_NAME, STATIC_GATES, always_run_specs
+from scripts.e2e_footprints_refresh import GATE_ARTIFACT_NAME, GATES
 
 pytestmark = pytest.mark.requirement("DEVOPS-28")
 
@@ -40,11 +40,18 @@ LEDGER = REPO / ".github" / "workflows" / "durations-ledger.yml"
 FRONTEND = REPO / "apps" / "webui" / "frontend"
 # The scope job resolves the event itself since Wed 4 Nov 2026 (ADR-NEW-e2e-after-ci-gate):
 # `scope_event` is `pull_request` only for a workflow_run of a green pull-request head.
-PR_IN_SCOPE = "steps.pr.outputs.scope_event == 'pull_request' && steps.decide.outputs.in_scope == 'true'"
+# `diff_base` is set only for an hourly run on main with a finished gate behind it.
+SELECTED_RUN = (
+    "(steps.pr.outputs.scope_event == 'pull_request' || steps.pr.outputs.diff_base != '')"
+    " && steps.decide.outputs.in_scope == 'true'"
+)
 MAIN_PUSH = "github.event_name == 'push' && github.ref == 'refs/heads/main'"
-# The map's source runs: a push to main, or the hourly and nightly main-tip schedules,
-# which concurrency never cancels mid-run.
-MAIN_MAP_RUN = "(github.event_name == 'push' || github.event_name == 'schedule') && github.ref == 'refs/heads/main'"
+# The map's source runs: a push to main, or a main-tip schedule, which concurrency never
+# cancels mid-run; never one narrowed to its diff, whose map would miss every other spec.
+MAIN_MAP_RUN = (
+    "(github.event_name == 'push' || github.event_name == 'schedule') && github.ref == 'refs/heads/main'"
+    " && needs.scope.outputs.e2e_mode != 'affected'"
+)
 
 
 def _jobs(path: Path = E2E) -> dict:
@@ -67,17 +74,18 @@ def test_the_scope_job_publishes_the_selection_computed_after_the_scope_decision
     ids = [s.get("id") for s in scope["steps"]]
     assert ids.index("decide") < ids.index("e2e-select")
     select = _step("scope", step_id="e2e-select")
-    assert select["if"] == PR_IN_SCOPE
+    assert select["if"] == SELECTED_RUN
     assert select["env"]["CI_E2E_SPEC_SELECTION"] == "${{ vars.CI_E2E_SPEC_SELECTION }}"
     run = select["run"]
-    assert "python3 -m scripts.ci_e2e_selection select" in run
+    assert 'python3 -m scripts.ci_e2e_selection select ${DIFF_BASE:+--base "$DIFF_BASE"}' in run
+    assert select["env"]["DIFF_BASE"] == "${{ steps.pr.outputs.diff_base }}"
     assert '--published "${RUNNER_TEMP:?RUNNER_TEMP must be set}/e2e-footprints/published.json"' in run
     assert '--out-dir "${RUNNER_TEMP:?RUNNER_TEMP must be set}/e2e-selection"' in run
 
 
 def test_the_scope_job_fetches_the_published_map_without_failing_on_it() -> None:
     fetch = _step("scope", name="Resolve the published e2e footprint map (ci-data-e2e)")
-    assert fetch["if"] == PR_IN_SCOPE
+    assert fetch["if"] == SELECTED_RUN
     assert fetch["continue-on-error"] is True and fetch["timeout-minutes"] == 1
     assert fetch["env"]["GH_TOKEN"] == "${{ github.token }}"
     run = fetch["run"]
@@ -90,7 +98,7 @@ def test_the_scope_job_fetches_the_published_map_without_failing_on_it() -> None
 
 
 def test_the_root_step_appends_the_selection_only_in_affected_mode() -> None:
-    step = _step("gate", step_id="root-playwright")
+    step = _step("root", step_id="root-playwright")
     env = step["env"]
     assert env["E2E_MODE"] == "${{ needs.scope.outputs.e2e_mode }}"
     assert env["E2E_SPECS"] == "${{ needs.scope.outputs.e2e_specs }}"
@@ -107,26 +115,20 @@ def test_the_root_step_appends_the_selection_only_in_affected_mode() -> None:
         "--reporter=list,junit,./tests/e2e/support/footprint-reporter.ts "
         '${spec_args[@]+"${spec_args[@]}"}'
     ) in run
-    assert "rm -rf" not in run, "the named gates before this step have already written gates/<name>/ into the directory"
     assert 'mkdir -p "${RUNNER_TEMP:?RUNNER_TEMP must be set}/e2e-footprints"' in run
     assert (FRONTEND / "tests" / "e2e" / "support" / "footprint-reporter.ts").is_file()
     assert "e2eFootprintsPlugin" in (FRONTEND / "vite.config.ts").read_text(encoding="utf-8")
 
 
 def test_the_verdict_still_follows_the_root_step_and_the_map_steps_come_right_after_it() -> None:
-    steps = _jobs()["gate"]["steps"]
+    steps = _jobs()["root"]["steps"]
     index = next(i for i, s in enumerate(steps) if s.get("id") == "root-playwright")
     assert steps[index + 1]["name"] == "Root Playwright verdict (Trunk quarantine applied)"
     assert steps[index + 1]["if"] == "always()"
-    build = _step("gate", step_id="e2e-footprints")
-    upload = _step("gate", name="Upload the root Playwright footprint map")
-    # Right after the root suite, before the gates that follow it: on main the gate job hit its
-    # 40 min timeout on 16 of 16 runs (Sun 8 to Mon 9 Nov), once a minute short of a map built
-    # after the last gate (run 42598380583).
+    build = _step("root", step_id="e2e-footprints")
+    upload = _step("root", name="Upload the root Playwright footprint map")
     assert steps.index(build) == index + 2, "the map is built straight after the root suite's verdict"
     assert steps.index(upload) == index + 3
-    after = {gate for gate in GATES if steps.index(_step("gate", name=GATE_STEPS[gate][0])) > steps.index(build)}
-    assert after == set(GATES_AFTER_THE_MAP), "a dev-server gate after the map is never in it; list it on purpose"
     # A red root run still measures every spec that passed; `build` records the rest
     # `unmeasured`, which the selector always runs. A cancelled or skipped suite builds nothing.
     assert build["if"] == (
@@ -146,6 +148,21 @@ def test_the_verdict_still_follows_the_root_step_and_the_map_steps_come_right_af
     assert upload["with"]["include-hidden-files"] is True
     assert upload["with"]["path"].endswith("/.spec_footprints.json")
     assert upload["continue-on-error"] is True
+
+
+def test_the_gate_job_uploads_the_named_gates_half_after_every_dev_server_gate() -> None:
+    """[if] the map is built before a dev-server gate ran [then] that gate is never measured, [else stop]."""
+    steps = _jobs()["gate"]["steps"]
+    build = _step("gate", step_id="gate-footprints")
+    upload = _step("gate", name="Upload the named gates' footprint map")
+    assert all(steps.index(_step("gate", name=GATE_STEPS[gate][0])) < steps.index(build) for gate in GATES)
+    # Straight after them: the onboarding gauntlet behind it records nothing and may hit the job limit.
+    assert steps.index(upload) == steps.index(build) + 1 < steps.index(_step("gate", name=GATE_STEPS["onboarding"][0]))
+    assert build["if"] == "${{ !cancelled() && " + MAIN_MAP_RUN + " }}"
+    assert "scripts.e2e_footprints_refresh build --gates-only" in build["run"]
+    assert upload["with"]["name"] == GATE_ARTIFACT_NAME
+    assert upload["with"]["path"].endswith("/.spec_footprints.json") and upload["with"]["include-hidden-files"] is True
+    assert build["continue-on-error"] is True and upload["continue-on-error"] is True
 
 
 def test_the_ledger_workflow_publishes_the_map_to_ci_data_e2e() -> None:

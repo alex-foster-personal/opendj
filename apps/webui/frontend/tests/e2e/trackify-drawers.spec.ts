@@ -51,7 +51,8 @@ test('hints, drawers and a picked track playing from All Tracks', async ({ page 
 	await expect
 		.poll(async () => deck(page), { timeout: 30_000, message: 'the picked track loads and plays' })
 		.toMatchObject({ stable_id: pickedId, playing: true });
-	expect((await deck(page)).duration_ms ?? 0).toBeGreaterThan(0);
+	// The light player starts before the file's length is known.
+	await expect.poll(async () => (await deck(page)).duration_ms ?? 0).toBeGreaterThan(0);
 	const state = await page.evaluate(() => window.musicDjToolsTrackify!.query());
 	expect(state.feed_scope).toBe('all_tracks');
 	expect(state.up_next.length, 'up next lists what follows').toBeGreaterThan(0);
@@ -84,6 +85,7 @@ test('a queued track plays when the current one ends, with no stall', async ({ p
 	);
 	expect(afterQueue.up_next[0]).toBe(queued);
 
+	await expect.poll(async () => (await deck(page)).duration_ms ?? 0).toBeGreaterThan(0);
 	const durationMs = (await deck(page)).duration_ms!;
 	await page.evaluate(
 		(position) => window.musicDjToolsTrackify!.seek(position),

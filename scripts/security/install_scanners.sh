@@ -78,7 +78,7 @@ _sha256_of() {
 # _fetch_verified <url> <expected-sha256> <dest-file>
 _fetch_verified() {
     local url="$1" expected="$2" dest="$3" actual
-    curl --fail --silent --show-error --location --retry 3 --output "$dest" "$url"
+    curl --fail --silent --show-error --location --retry 3 --retry-all-errors --output "$dest" "$url"
     actual="$(_sha256_of "$dest")"
     if [[ "$actual" != "$expected" ]]; then
         printf '[ERROR] sha256 MISMATCH for %s\n  expected %s\n  actual   %s\n' "$url" "$expected" "$actual" >&2

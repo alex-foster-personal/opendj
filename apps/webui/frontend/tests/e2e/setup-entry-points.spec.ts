@@ -297,6 +297,9 @@ test.describe('setup entry points', () => {
 		// one status, so a usb/volumes 500, any other endpoint's failure, and
 		// any app-emitted console error all still fail this assertion.
 		const usbCapabilityRefusal = /status of 503 .*\/api\/v1\/usb\/volumes/;
+		// Same shape: no rekordbox on this machine is a designed 404 that
+		// RekordboxFoldersOffer handles by showing no row (LIBORG-16489).
+		const noRekordboxHere = /status of 404 .*\/api\/v1\/rekordbox\/folders\/plan/;
 		// Run setup is a designed `/` -> `/performance` handoff (openSetupOverlay,
 		// then `/setup` replaceState to HOST_ROUTE). First-run (GET /api/v1/setup/status)
 		// and library-refresh (health + pane `all`) fetches started on `/` are aborted
@@ -313,6 +316,7 @@ test.describe('setup entry points', () => {
 				(e) =>
 					!e.includes('favicon') &&
 					!usbCapabilityRefusal.test(e) &&
+					!noRekordboxHere.test(e) &&
 					!designedHandoffAbort.test(e) &&
 					!libraryRefreshAbort.test(e)
 			)
@@ -580,7 +584,7 @@ test.describe('setup entry points', () => {
 		const why = dialog.locator('.why');
 		await expect(why).toBeVisible();
 		await expect(why).toContainText('Continue is not available');
-		await expect(why).toContainText('Use one of the three options above instead');
+		await expect(why).toContainText('choose a folder instead, or use Continue without importing at the top');
 		// The probe line that is the REASON is red too, not plain prose.
 		await expect(dialog.locator('.probes li.danger').first()).toHaveCSS(
 			'color',

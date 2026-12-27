@@ -64,6 +64,7 @@ NEVER_RUN_SUITES = (
     "playwright.play-analytics.config.ts",
     "playwright.stretch-artifact.config.ts",
     "playwright.stems.config.ts",
+    "playwright.meter-artifact.config.ts",  # #17178
 )
 
 NIGHTLY_JOB = "extended"

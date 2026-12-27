@@ -134,7 +134,7 @@ def _run_verdict_step(tmp_path: Path, outcome: str, rc: str, quarantine: str) ->
             "has no bash. The verdict script itself is covered by test_ci_trunk_quarantine.py."
         )
         raise AssertionError("unreachable: pytest.skip raises")  # narrows bash for the isolated mypy gate
-    step = _step("gate", name=VERDICT_STEP)
+    step = _step("root", name=VERDICT_STEP)
     runner_temp = tmp_path / "runner_temp"
     runner_temp.mkdir()
     _junit(runner_temp / JUNIT_NAME)
@@ -197,7 +197,7 @@ def test_the_list_job_is_self_hosted_and_never_checks_out() -> None:
     assert "/v2/test-collections/" in run and "/v2/tests" in run
     assert "/v2/test-cases" not in run
     assert "curl" not in run and "jq" not in run
-    assert "continue-on-error" not in _step("gate", name=VERDICT_STEP)
+    assert "continue-on-error" not in _step("root", name=VERDICT_STEP)
 
 
 def test_the_e2e_list_client_is_python() -> None:
@@ -246,7 +246,7 @@ def test_the_inlined_list_fetch_fails_closed_without_a_checkout(tmp_path: Path) 
 
 # ----- the root step and its verdict -----------------------------------------
 def test_the_root_step_records_junit_and_defers_its_exit_code() -> None:
-    step = _step("gate", step_id="root-playwright")
+    step = _step("root", step_id="root-playwright")
     assert step["continue-on-error"] is True
     assert step["env"]["PLAYWRIGHT_JUNIT_OUTPUT_FILE"] == "${{ runner.temp }}/junit-e2e-root.xml"
     assert step["env"]["PLAYWRIGHT_JUNIT_INCLUDE_PROJECT_IN_TEST_NAME"] == "1"
@@ -259,7 +259,7 @@ def test_the_root_step_records_junit_and_defers_its_exit_code() -> None:
 
 
 def test_the_verdict_step_follows_the_root_step_and_calls_the_script() -> None:
-    steps = _jobs()["gate"]["steps"]
+    steps = _jobs()["root"]["steps"]
     index = next(i for i, step in enumerate(steps) if step.get("id") == "root-playwright")
     verdict = steps[index + 1]
     assert verdict["name"] == VERDICT_STEP
@@ -277,8 +277,8 @@ def test_the_verdict_step_follows_the_root_step_and_calls_the_script() -> None:
     assert "::error" in run
 
 
-def test_the_gate_keeps_running_when_the_list_job_fails_or_is_skipped() -> None:
-    gate = _jobs()["gate"]
+def test_the_root_job_keeps_running_when_the_list_job_fails_or_is_skipped() -> None:
+    gate = _jobs()["root"]
     assert _needs(gate) == ["scope", "trunk-quarantine"]
     assert gate["if"] == (
         "${{ needs.scope.outputs.in_scope == 'true' && !cancelled() && needs.scope.result == 'success' }}"
@@ -289,7 +289,7 @@ def test_the_token_never_appears_in_the_gate_or_any_checkout_job() -> None:
     text = E2E.read_text(encoding="utf-8")
     gate_source = text.split("\n  gate:\n", 1)[1].split("\n  extended:\n", 1)[0]
     assert "TRUNK_API_TOKEN" not in gate_source
-    assert "TRUNK_API_TOKEN" not in yaml.safe_dump(_jobs()["gate"])
+    assert "TRUNK_API_TOKEN" not in yaml.safe_dump([_jobs()["gate"], _jobs()["root"]])
     list_job = _jobs()[LIST_JOB]
     assert list_job["runs-on"] == TOKEN_RUNS_ON_LINUX
     assert not _checks_out(list_job)
@@ -302,7 +302,7 @@ def test_the_token_never_appears_in_the_gate_or_any_checkout_job() -> None:
 
 def test_the_upload_job_stages_in_runner_temp_and_is_not_a_verdict_need() -> None:
     verdict = _jobs()["verdict"]
-    assert _needs(verdict) == ["scope", "gate"]
+    assert _needs(verdict) == ["scope", "gate", "root"]
     assert UPLOAD_JOB not in _needs(verdict)
     assert LIST_JOB not in _needs(verdict)
 
@@ -311,8 +311,8 @@ def test_the_upload_job_stages_in_runner_temp_and_is_not_a_verdict_need() -> Non
     # The workspace persists on self-hosted runners; runner.temp is emptied per job.
     find = _step(UPLOAD_JOB, step_id="e2e-root-report")
     assert '"$RUNNER_TEMP/staged-e2e-root/junit-e2e-root.xml"' in find["run"], "Find reads the persistent workspace"
-    assert _needs(job) == ["gate"]
-    assert job["if"] == "always() && needs.gate.result != 'skipped'"
+    assert _needs(job) == ["root"]
+    assert job["if"] == "always() && needs.root.result != 'skipped'"
     assert not _checks_out(job)
     probe = _step(UPLOAD_JOB, step_id="trunk-token")
     assert probe["env"]["TRUNK_API_TOKEN"] == "${{ secrets.TRUNK_API_TOKEN }}"
@@ -344,13 +344,13 @@ def test_the_upload_job_stages_in_runner_temp_and_is_not_a_verdict_need() -> Non
     ):
         assert upload["with"][key] == shard["with"][key], key
 
-    staged = _step("gate", step_id="stage-e2e-junit")
+    staged = _step("root", step_id="stage-e2e-junit")
     assert staged["if"] == "always()"
     assert staged.get("continue-on-error") is True
     assert JUNIT_NAME in staged["run"]
     artifact = next(
         step
-        for step in _jobs()["gate"]["steps"]
+        for step in _jobs()["root"]["steps"]
         if step.get("uses") == R2_ACTION
         and step.get("with", {}).get("name", "").startswith("e2e-trunk-junit-attempt-")
     )

@@ -10,7 +10,7 @@
  */
 // requirement: KEYCELLBORDER-16418, LIBUX-44
 import assert from 'node:assert/strict';
-import { expect, test, type Locator, type Page } from '@playwright/test';
+import { expect, test, type APIRequestContext, type Locator, type Page } from '@playwright/test';
 
 import { applySkin, restoreThemeAfterEach } from './support/skin-prefs';
 import { waitForPerformanceIpc } from './support/performance-ready';
@@ -90,13 +90,39 @@ function assertFourSidedRing(probe: RingProbe, skin: 'default' | 'mono-dev'): vo
 	}
 }
 
-async function prepareMasterLibrary(page: Page): Promise<{
+/** The shared fixture's tracks carry no key: give two of them clashing ones through the
+ * app's own key edit, so one row is compatible with the master and one is not. */
+const FIXTURE_KEYS = ['8A', '3B'];
+const keyedTracks: string[] = [];
+
+async function _setFixtureKeys(request: APIRequestContext): Promise<void> {
+	const listed = await request.get(`/api/v1/tracks?limit=${FIXTURE_KEYS.length}&available=true`);
+	expect(listed.ok(), await listed.text()).toBe(true);
+	const { items } = (await listed.json()) as { items: { stable_id: string }[] };
+	expect(items).toHaveLength(FIXTURE_KEYS.length);
+	for (const [index, key] of FIXTURE_KEYS.entries()) {
+		const stableId = items[index].stable_id;
+		const res = await request.put(`/api/v1/tracks/${stableId}/key-edit`, {
+			data: { key }
+		});
+		expect(res.ok(), await res.text()).toBe(true);
+		keyedTracks.push(stableId);
+	}
+}
+
+async function prepareMasterLibrary(
+	page: Page,
+	skin: 'default' | 'mono-dev'
+): Promise<{
 	compatCell: Locator;
 	nonCompatCell: Locator;
 }> {
+	await _setFixtureKeys(page.request);
 	await page.setViewportSize({ width: 1280, height: 1003 });
 	await page.goto('/performance');
 	await waitForPerformanceIpc(page);
+	// Before the load: applying a skin reloads the page, and the shipped skin is neither of these.
+	await applySkin(page, skin);
 	await page.evaluate(async () => {
 		await window.musicDjToolsPerformance!.dispatch({
 			type: 'browser_select_playlist',
@@ -149,10 +175,17 @@ async function prepareMasterLibrary(page: Page): Promise<{
 
 restoreThemeAfterEach();
 
+test.afterEach(async ({ request }) => {
+	for (const stableId of keyedTracks.splice(0)) {
+		const res = await request.delete(`/api/v1/tracks/${stableId}/key-edit`);
+		expect(res.ok(), await res.text()).toBe(true);
+	}
+});
+
 test('[if] a default-skin compatible key cell highlights [then] four ring edges paint, [else stop].', async ({
 	page
 }) => {
-	const { compatCell, nonCompatCell } = await prepareMasterLibrary(page);
+	const { compatCell, nonCompatCell } = await prepareMasterLibrary(page, 'default');
 	assertFourSidedRing(await probeKeyRing(compatCell), 'default');
 
 	const nonCompat = await probeKeyRing(nonCompatCell);
@@ -168,8 +201,7 @@ test('[if] a default-skin compatible key cell highlights [then] four ring edges 
 test('[if] a mono-dev compatible key cell highlights [then] four neutral ring edges paint, [else stop].', async ({
 	page
 }) => {
-	const { compatCell, nonCompatCell } = await prepareMasterLibrary(page);
-	await applySkin(page, 'mono-dev');
+	const { compatCell, nonCompatCell } = await prepareMasterLibrary(page, 'mono-dev');
 	assertFourSidedRing(await probeKeyRing(compatCell), 'mono-dev');
 
 	const nonCompat = await probeKeyRing(nonCompatCell);

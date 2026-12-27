@@ -43,3 +43,13 @@ test('page unmount retires auto-REC synchronously before deferred IPC cleanup', 
 	assert.match(source, /import \{ retireSetAutoRecSession \} from '\$lib\/sets\/auto-rec';/);
 	assert.match(source, /return \(\) => \{\s+unmounted = true;\s+retireSetAutoRecSession\(\);/);
 });
+
+test('a return to a Gig left earlier takes the Gig posture back, and only outside Practice', () => {
+	// RETURN TO GIG, Esc and Back choose no mode: left in Prep, the rescue ring stays silent.
+	const reclaim = source.indexOf('const reclaim = reclaimGig();');
+	const posture = source.search(
+		/if \(reclaim\.kind !== 'none' && performanceContextFromSearch\(location\.search\) === 'gig'\) setAppMode\('performance'\);/
+	);
+	assert.ok(reclaim > 0 && posture > reclaim, 'the mode must follow the reclaim');
+	assert.ok(posture < source.indexOf('void hydratePerformanceFeedback()'), 'before any await');
+});

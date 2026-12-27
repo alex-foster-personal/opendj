@@ -183,6 +183,7 @@ def test_a_green_current_head_is_admitted_at_its_pinned_merge_commit() -> None:
         "repair": "true",
         "pr": "6474",
         "skip": "",
+        "diff_base": "",
     }
 
 
@@ -396,7 +397,14 @@ def test_resolve_writes_every_output_and_a_notice_on_skip(tmp_path: Path, capsys
     api = RecordedApi({GATE_PATH: {"check_runs": [_gate("completed", "failure")]}})
     assert main(["resolve"], env=env, api=api, sleep=_no_sleep) == 0
     lines = output.read_text(encoding="utf-8").splitlines()
-    assert [line.split("=", 1)[0] for line in lines] == ["scope_event", "checkout_ref", "repair", "pr", "skip"]
+    assert [line.split("=", 1)[0] for line in lines] == [
+        "scope_event",
+        "checkout_ref",
+        "repair",
+        "pr",
+        "skip",
+        "diff_base",
+    ]
     assert "::notice title=E2E out of scope::ci gate at" in capsys.readouterr().out
 
 

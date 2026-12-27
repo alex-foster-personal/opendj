@@ -35,8 +35,8 @@ on:
   #
   # What a workflow_run trigger changes, deliberately:
   #   - this file is read FROM main, not from the pull request, so a PR that edits
-  #     e2e.yml exercises its edit only once it lands (push to main and the schedule
-  #     read the file as before);
+  #     e2e.yml exercises its edit only once it lands (the nightly and a dispatch; the
+  #     push filter and the hourly's diff both leave this file out);
   #   - the run's own `github.sha`/`github.ref` are main's, so every job checks out
   #     `needs.scope.outputs.checkout_ref` (the pull request's merge commit, pinned
   #     ONCE by scripts/ci_e2e_admission.py while the head is still the pull request's
@@ -106,6 +106,11 @@ on:
     # with cancel-in-progress off, so a running hourly always finishes. Off the hour and
     # clear of main-hourly-selected (:23), the starvation watchdog (:03, :13, ...) and the
     # nightly above; `extended` reads github.event.schedule and runs for 04:17 only.
+    # Each main commit is tested ONCE (issue #17178): the resolve step skips this cron when a
+    # scheduled gate already finished on the same commit, red or cut at its time limit
+    # included. To Tue 22 Dec 2026, 59 runs in a row were cut, on only 3 commits.
+    # On a newer commit it tests the DIFF since that finished gate, and nothing at all when the
+    # diff cannot change the UI (ADR-NEW-e2e-hourly-tests-the-diff). The nightly above is full.
     # Pinned by tests/scripts/test_e2e_hourly_main_schedule.py.
     - cron: "47 * * * *"
   workflow_dispatch:
@@ -232,6 +237,9 @@ jobs:
       # Why nothing was admitted (empty on an admitted pull request or any other
       # event); the verdict job publishes it with a skipped `e2e verdict` on the head.
       skip: ${{ steps.pr.outputs.skip }}
+      # An hourly run's last tested commit: what it tests is the diff since. Empty on any
+      # other event, and on an hourly with no finished gate to start from (a full run).
+      diff_base: ${{ steps.pr.outputs.diff_base }}
       # The sha that checkout resolved to: the production frontend artifact and the
       # footprint ledger key on it, never on this run's github.sha.
       sha: ${{ steps.sha.outputs.sha }}
@@ -241,8 +249,8 @@ jobs:
       pr: ${{ steps.pr.outputs.pr }}
       # The root Playwright spec selection (TEST-BUDGET round 3,
       # scripts/ci_e2e_selection.py): `full` or `affected`, and the selected spec
-      # paths. Empty on any event but an in-scope pull request, which the gate's
-      # root step reads as full.
+      # paths. Empty on any event but an in-scope pull request or an hourly run with a
+      # diff base, which the gate's root step reads as full.
       e2e_mode: ${{ steps.e2e-select.outputs.e2e_mode }}
       e2e_specs: ${{ steps.e2e-select.outputs.e2e_specs }}
       e2e_gates: ${{ steps.e2e-select.outputs.e2e_gates }}
@@ -367,6 +375,8 @@ jobs:
           PR_NUMBER: ${{ github.event.workflow_run.pull_requests[0].number }}
           PR_BASE: ${{ github.event.workflow_run.pull_requests[0].base.ref }}
           E2E_OPT_IN_LABEL: e2e
+          # The hourly cron alone skips a commit a scheduled gate already finished on.
+          SCHEDULE: ${{ github.event.schedule }}
         run: python3 -m scripts.ci_e2e_admission resolve
 
       # Second checkout, admitted pull requests only: the pinned merge commit. A bare
@@ -396,6 +406,7 @@ jobs:
           # The resolved event and skip reason above (scripts/ci_required_gate.py).
           MDT_CI_SCOPE_EVENT_NAME: ${{ steps.pr.outputs.scope_event }}
           MDT_CI_SCOPE_SKIP: ${{ steps.pr.outputs.skip }}
+          MDT_CI_SCOPE_DIFF_BASE: ${{ steps.pr.outputs.diff_base }}
         run: python3 -m scripts.ci_required_gate scope --workflow e2e.yml
 
       # The root Playwright footprint map (TEST-BUDGET round 3): built from every
@@ -404,7 +415,7 @@ jobs:
       # a fetch that cannot answer writes nothing and the selection below reads
       # the committed seed instead, never a smaller run.
       - name: Resolve the published e2e footprint map (ci-data-e2e)
-        if: steps.pr.outputs.scope_event == 'pull_request' && steps.decide.outputs.in_scope == 'true'
+        if: (steps.pr.outputs.scope_event == 'pull_request' || steps.pr.outputs.diff_base != '') && steps.decide.outputs.in_scope == 'true'
         timeout-minutes: 1
         continue-on-error: true
         env:
@@ -422,12 +433,13 @@ jobs:
       # Repo variable CI_E2E_SPEC_SELECTION=full is the kill switch.
       - name: Select the root Playwright specs this change set affects
         id: e2e-select
-        if: steps.pr.outputs.scope_event == 'pull_request' && steps.decide.outputs.in_scope == 'true'
+        if: (steps.pr.outputs.scope_event == 'pull_request' || steps.pr.outputs.diff_base != '') && steps.decide.outputs.in_scope == 'true'
         timeout-minutes: 2
         env:
           CI_E2E_SPEC_SELECTION: ${{ vars.CI_E2E_SPEC_SELECTION }}
+          DIFF_BASE: ${{ steps.pr.outputs.diff_base }}
         run: |
-          python3 -m scripts.ci_e2e_selection select \
+          python3 -m scripts.ci_e2e_selection select ${DIFF_BASE:+--base "$DIFF_BASE"} \
             --published "${RUNNER_TEMP:?RUNNER_TEMP must be set}/e2e-footprints/published.json" \
             --out-dir "${RUNNER_TEMP:?RUNNER_TEMP must be set}/e2e-selection"
 
@@ -790,12 +802,8 @@ jobs:
   # ---------------------------------------------------------------------------
   gate:
     name: e2e gate (webkit artifact + hermetic chromium)
-    # trunk-quarantine feeds the root Playwright verdict
-    # (ADR-NEW-trunk-flaky-quarantine-on). !cancelled() and the scope result
-    # keep this job running when that list fails or is switched off. A bare
-    # scope-output `if` is GitHub's implicit success(), which would skip an
-    # in-scope gate, and `e2e verdict` reads that skip as red.
-    needs: [scope, trunk-quarantine]
+    # The root Playwright suite is the `root` job below, on its own runner.
+    needs: scope
     if: ${{ needs.scope.outputs.in_scope == 'true' && !cancelled() && needs.scope.result == 'success' }}
     # Runner is a repo-variable switch (see ci.yml's `test` job for the full
     # rationale). vars.CI_RUNS_ON_E2E absent -> hosted ubuntu-latest; set to
@@ -853,9 +861,9 @@ jobs:
     # finished, which reads as a red verdict for a green PR. Trimming suite time
     # is the real fix; this keeps a pass from being scored as a failure meanwhile.
     timeout-minutes: 40
-    env:
-      # One native thread per process. This job's "Root Playwright suite" step
-      # runs the webui refresh job, which shells out to
+    env: &e2e_env
+      # One native thread per process. The `root` job's "Root Playwright suite"
+      # step runs the webui refresh job, which shells out to
       # `apps.analysis.run --backend librosa --workers 2` (see
       # apps/webui/server/routes/ingest_analysis_argv.py). Without a cap,
       # OpenBLAS and numba fan every call out across every thread the host
@@ -883,9 +891,10 @@ jobs:
       BASH_ENV: "${RUNNER_TEMP}/mdt-port-lane.env"
 
     steps:
-      # The job's start, for the root Playwright suite's deadline below. First step, so it
-      # reads within seconds of the job clock that `timeout-minutes: 40` counts.
-      - name: Record the gate job start
+      # The job's start, for the root Playwright suite's deadline (the `root` job reuses this
+      # step). First step, so it reads within seconds of the clock `timeout-minutes` counts.
+      - &job_clock
+        name: Record the job start
         id: job-clock
         run: echo "started=$(date +%s)" >> "$GITHUB_OUTPUT"
 
@@ -923,7 +932,8 @@ jobs:
       # fails the step. TZ reaches `find` through `env` because sudo here is
       # `env_reset` with no SETENV, so `sudo TZ=UTC find` is refused outright,
       # and an mtime printed in local time under a `Z` suffix is a lie.
-      - name: Reclaim workspace ownership before checkout
+      - &reclaim_workspace
+        name: Reclaim workspace ownership before checkout
         run: |
           set -euo pipefail
           ws="${GITHUB_WORKSPACE:-}"
@@ -987,7 +997,8 @@ jobs:
           fi
 
       # SHA-pinned to the v4 tag commit (resolved 2026-04-17), matching ci.yml.
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - &checkout
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
           # The pull request's pinned merge commit on a workflow_run; empty is the event's own sha.
           ref: ${{ needs.scope.outputs.checkout_ref }}
@@ -997,11 +1008,13 @@ jobs:
           # false on purpose: the next step cleans all but the dependency trees.
           clean: false
 
-      - name: Remove untracked build debris, keeping dependency dirs
+      - &remove_debris
+        name: Remove untracked build debris, keeping dependency dirs
         timeout-minutes: 2
         run: scripts/ci_clean_untracked.sh
 
-      - name: Derive the worktree-port lane from the runner identity
+      - &port_lane
+        name: Derive the worktree-port lane from the runner identity
         # This job is the only one that claims a dynamic pair from the pool
         # (apps/webui/port_config.py, via `pnpm test:e2e` below): each
         # self-hosted runner is a separate clone with its own registry and
@@ -1033,7 +1046,8 @@ jobs:
           printf 'export MUSIC_DJ_PORT_LANE=%s\n' "$lane" > "${RUNNER_TEMP:?RUNNER_TEMP must be set}/mdt-port-lane.env"
           echo "[OK] runner ${runner_name} -> MUSIC_DJ_PORT_LANE=${lane}"
 
-      - name: Assert MUSIC_DJ_PORT_LANE is set
+      - &assert_port_lane
+        name: Assert MUSIC_DJ_PORT_LANE is set
         run: |
           set -euo pipefail
           lane="${MUSIC_DJ_PORT_LANE:-}"
@@ -1043,10 +1057,12 @@ jobs:
           }
           echo "[OK] MUSIC_DJ_PORT_LANE=${lane}"
 
-      - name: Reclaim stale E2E servers before port claim
+      - &reclaim_servers
+        name: Reclaim stale E2E servers before port claim
         run: bash scripts/ci_e2e_port_hygiene.sh
 
-      - name: Enable pinned pnpm
+      - &enable_pnpm
+        name: Enable pinned pnpm
         # Order matters: corepack before setup-node, so a `pnpm` shim exists on
         # PATH when setup-node's `cache: pnpm` resolves the store. Same
         # ordering constraint ci.yml documents.
@@ -1054,7 +1070,8 @@ jobs:
           corepack enable
           corepack prepare pnpm@11.11.0 --activate
 
-      - name: Setup Node
+      - &setup_node
+        name: Setup Node
         uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
         with:
           node-version: "22.14.0"
@@ -1068,13 +1085,15 @@ jobs:
           cache: ${{ runner.environment == 'github-hosted' && 'pnpm' || '' }}
           cache-dependency-path: apps/webui/frontend/pnpm-lock.yaml
 
-      - name: Setup Python
+      - &setup_python
+        name: Setup Python
         uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5
         with:
           # Same 3.11 target ci.yml pins, and for the same reason.
           python-version: "3.11"
 
-      - name: Setup uv
+      - &setup_uv
+        name: Setup uv
         uses: astral-sh/setup-uv@d0cc045d04ccac9d8b7881df0226f9e82c39688e # v6
         with:
           version: "0.13.7"
@@ -1092,17 +1111,20 @@ jobs:
       # setup-python toolcache. Every self-hosted job that checks out the repo runs it,
       # after each setup step; tests/scripts/test_ci_workflow_stale_install_coverage.py
       # enforces that.
-      - name: Stale-install guard - the interpreter imports only this checkout
+      - &stale_install_guard
+        name: Stale-install guard - the interpreter imports only this checkout
         timeout-minutes: 1
         run: scripts/ci_runner_preflight.sh python
 
-      - name: System deps for pyrekordbox (SQLCipher)
+      - &sqlcipher_deps
+        name: System deps for pyrekordbox (SQLCipher)
         # The engine imports pyrekordbox, which links libsqlcipher at runtime.
         # Ubuntu noble ships the runtime .so inside libsqlcipher-dev.
         run: |
           scripts/ci_apt_present.sh libsqlcipher-dev || scripts/ci_host_lock.sh packages scripts/ci_apt_install.sh libsqlcipher-dev
 
-      - name: Install Python deps into the project venv
+      - &python_deps
+        name: Install Python deps into the project venv
         # `uv sync`, NOT `uv run --no-sync`. The webkit config boots the engine
         # with `uv run --no-sync`, which requires an already-populated .venv;
         # against an unpopulated one it resolves somewhere else entirely and
@@ -1112,7 +1134,8 @@ jobs:
         # (spotify-connect-popup.spec.ts, SPOT-01).
         run: uv sync --locked --extra analysis --extra spotify
 
-      - name: Prove the venv is populated and is this checkout's
+      - &prove_venv
+        name: Prove the venv is populated and is this checkout's
         # Fail fast and loudly rather than letting the engine boot fail 180s
         # later inside a Playwright webServer timeout, where the real cause is
         # invisible.
@@ -1124,7 +1147,8 @@ jobs:
             || { echo "[ERROR] engine package not importable from the project venv"; exit 1; }
           echo "[OK] apps.engine_core imports"
 
-      - name: Keep the numba JIT cache across jobs on this runner
+      - &numba_cache
+        name: Keep the numba JIT cache across jobs on this runner
         # librosa's numba artifacts live beside its source by default, and this
         # job recreated `.venv` every run, so every job paid a 25-45 s cold
         # compile in the warm-up step (measured Tue 8 Sep 2026: 41-46 s on
@@ -1146,7 +1170,8 @@ jobs:
           chmod 700 "$HOME/.cache/mdt-numba" "$dir" "$dir/lock"
           { echo "NUMBA_CACHE_DIR=$dir/cache"; echo "MDT_NUMBA_WARMUP_DIR=$dir/lock"; } >> "$GITHUB_ENV"
 
-      - name: Purge and warm the numba JIT cache (#1316)
+      - &numba_warm
+        name: Purge and warm the numba JIT cache (#1316)
         # The crash this job kept dying on was never fork, the pool, or thread
         # oversubscription. librosa marks several hot paths
         # `@numba.guvectorize(..., cache=True)`, which compile on first call
@@ -1189,17 +1214,20 @@ jobs:
         # Pinned by tests/scripts/test_ci_jit_warmup.py.
         run: .venv/bin/python -m apps.analysis.jit_warmup --backend librosa --purge-if-stale
 
-      - name: Runner preflight - node tools and disk
+      - &runner_preflight
+        name: Runner preflight - node tools and disk
         # Fail here, naming the runner, rather than mid-install with a cryptic
         # pnpm error on a missing tool or a full disk. scripts/ci_node_preflight.sh
         # (it deliberately does not run `pnpm store status`; see the script).
         run: scripts/ci_node_preflight.sh apps/webui/frontend
 
-      - name: Install frontend dependencies
+      - &frontend_deps
+        name: Install frontend dependencies
         working-directory: apps/webui/frontend
         run: pnpm install --frozen-lockfile
 
-      - name: Resolve the Playwright version for the browser cache key
+      - &playwright_version
+        name: Resolve the Playwright version for the browser cache key
         id: pw
         working-directory: apps/webui/frontend
         # Key the cache on the exact version. A browser cache reused across a
@@ -1207,7 +1235,8 @@ jobs:
         # looks like a product failure.
         run: echo "version=$(pnpm exec playwright --version | tr -d '\n' | awk '{print $2}')" >> "$GITHUB_OUTPUT"
 
-      - name: Cache Playwright browsers
+      - &playwright_cache
+        name: Cache Playwright browsers
         id: pw-cache
         # Hosted-only: this uploads to GitHub's cache storage, which still
         # costs and buys nothing on agentbox, whose ~/.cache/ms-playwright
@@ -1220,7 +1249,8 @@ jobs:
           path: ~/.cache/ms-playwright
           key: pw-${{ runner.os }}-${{ steps.pw.outputs.version }}-webkit-chromium
 
-      - name: Install Playwright browsers
+      - &playwright_browsers
+        name: Install Playwright browsers
         working-directory: apps/webui/frontend
         # webkit AND chromium, deliberately, and no firefox.
         #
@@ -1250,7 +1280,8 @@ jobs:
             "$GITHUB_WORKSPACE/scripts/ci_host_lock.sh" packages pnpm exec playwright install --with-deps webkit chromium
           fi
 
-      - name: Virtual audio sink (PulseAudio null sink)
+      - &audio_sink
+        name: Virtual audio sink (PulseAudio null sink)
         # WITHOUT THIS THE WEBKIT GATE IS FLAKY, and flaky is worse than absent:
         # a gate that fails at random gets muted, which is how the repo ended up
         # with unenforced gates in the first place.
@@ -1285,7 +1316,7 @@ jobs:
       # -- TIER 1a: the WebKit artifact gate ----------------------------------
       - name: WebKit artifact gate (production build, named subset)
         # Runs only when the scope job's selection names it (TEST-BUDGET round 3,
-        # scripts/ci_e2e_selection.py): an empty e2e_gates is a non-PR event, every
+        # scripts/ci_e2e_selection.py): an empty e2e_gates is an unselected run, every
         # gate runs; ` webkit ` is the selection's exact token for this gate.
         if: ${{ steps.frontend-artifact.outcome == 'success' && !cancelled() && needs.scope.outputs.e2e_tier != 'smoke' && (needs.scope.outputs.e2e_gates == '' || contains(needs.scope.outputs.e2e_gates, ' webkit ')) }}
         working-directory: apps/webui/frontend
@@ -1364,7 +1395,7 @@ jobs:
       - name: Deck-load smoke (chromium + webkit, production build)
         working-directory: apps/webui/frontend
         # Runs only when the scope job's selection names it (TEST-BUDGET round 3,
-        # scripts/ci_e2e_selection.py): an empty e2e_gates is a non-PR event, every
+        # scripts/ci_e2e_selection.py): an empty e2e_gates is an unselected run, every
         # gate runs; ` deckload-smoke ` is the selection's exact token for this gate.
         if: ${{ steps.frontend-artifact.outcome == 'success' && !cancelled() && (needs.scope.outputs.e2e_gates == '' || contains(needs.scope.outputs.e2e_gates, ' deckload-smoke ')) }}
         # Separate step, same engine-served artifact and fixture library as
@@ -1434,7 +1465,7 @@ jobs:
         # this workflow: the webkit step failed and both chromium gates
         # reported `skipped`, which reads as 'fine' and means 'unknown'.
         # Runs only when the scope job's selection names it (TEST-BUDGET round 3,
-        # scripts/ci_e2e_selection.py): an empty e2e_gates is a non-PR event, every
+        # scripts/ci_e2e_selection.py): an empty e2e_gates is an unselected run, every
         # gate runs; ` rekordbox ` is the selection's exact token for this gate.
         if: ${{ !cancelled() && needs.scope.outputs.e2e_tier != 'smoke' && (needs.scope.outputs.e2e_gates == '' || contains(needs.scope.outputs.e2e_gates, ' rekordbox ')) }}
         # Every /api/v1/** call is fulfilled in-page, so this suite needs no
@@ -1457,7 +1488,7 @@ jobs:
         # this workflow: the webkit step failed and both chromium gates
         # reported `skipped`, which reads as 'fine' and means 'unknown'.
         # Runs only when the scope job's selection names it (TEST-BUDGET round 3,
-        # scripts/ci_e2e_selection.py): an empty e2e_gates is a non-PR event, every
+        # scripts/ci_e2e_selection.py): an empty e2e_gates is an unselected run, every
         # gate runs; ` stretch ` is the selection's exact token for this gate.
         if: ${{ !cancelled() && needs.scope.outputs.e2e_tier != 'smoke' && (needs.scope.outputs.e2e_gates == '' || contains(needs.scope.outputs.e2e_gates, ' stretch ')) }}
         # No webServer, no port, no data dir; it synthesizes its own audio.
@@ -1475,7 +1506,7 @@ jobs:
 
       - name: Hermetic gate - master12-cue34 output topology
         # Runs only when the scope job's selection names it (TEST-BUDGET round 3,
-        # scripts/ci_e2e_selection.py): an empty e2e_gates is a non-PR event, every
+        # scripts/ci_e2e_selection.py): an empty e2e_gates is an unselected run, every
         # gate runs; ` master12 ` is the selection's exact token for this gate.
         if: ${{ !cancelled() && (needs.scope.outputs.e2e_gates == '' || contains(needs.scope.outputs.e2e_gates, ' master12 ')) }}
         # No webServer, no port, no data dir: the djio graph is rendered by a
@@ -1507,7 +1538,7 @@ jobs:
         # two independent answers into one -- same reasoning as the two
         # hermetic gates above.
         # Runs only when the scope job's selection names it (TEST-BUDGET round 3,
-        # scripts/ci_e2e_selection.py): an empty e2e_gates is a non-PR event, every
+        # scripts/ci_e2e_selection.py): an empty e2e_gates is an unselected run, every
         # gate runs; ` comment-hotkey ` is the selection's exact token for this gate.
         if: ${{ !cancelled() && needs.scope.outputs.e2e_tier != 'smoke' && (needs.scope.outputs.e2e_gates == '' || contains(needs.scope.outputs.e2e_gates, ' comment-hotkey ')) }}
         # Fixed loopback port (see the vite/playwright config it names) on a
@@ -1550,7 +1581,7 @@ jobs:
       - name: AutoPlay stall-banner gate - real backend, fixture library
         working-directory: apps/webui/frontend
         # Runs only when the scope job's selection names it (TEST-BUDGET round 3,
-        # scripts/ci_e2e_selection.py): an empty e2e_gates is a non-PR event, every
+        # scripts/ci_e2e_selection.py): an empty e2e_gates is an unselected run, every
         # gate runs; ` autoplay ` is the selection's exact token for this gate.
         if: ${{ !cancelled() && needs.scope.outputs.e2e_tier != 'smoke' && (needs.scope.outputs.e2e_gates == '' || contains(needs.scope.outputs.e2e_gates, ' autoplay ')) }}
         env:
@@ -1598,7 +1629,7 @@ jobs:
       - name: Targeted performance-config gate - headphone probe and library panels
         working-directory: apps/webui/frontend
         # Runs only when the scope job's selection names it (TEST-BUDGET round 3,
-        # scripts/ci_e2e_selection.py): an empty e2e_gates is a non-PR event, every
+        # scripts/ci_e2e_selection.py): an empty e2e_gates is an unselected run, every
         # gate runs; ` headphone ` is the selection's exact token for this gate.
         if: ${{ !cancelled() && needs.scope.outputs.e2e_tier != 'smoke' && (needs.scope.outputs.e2e_gates == '' || contains(needs.scope.outputs.e2e_gates, ' headphone ')) }}
         env:
@@ -1623,6 +1654,165 @@ jobs:
             "$GITHUB_WORKSPACE/scripts/ci_reap_port_holders.sh" 5273 8686 -- \
             pnpm exec playwright test --config tests/e2e/playwright.performance.config.ts tests/e2e/performance-topbar-responsive.spec.ts --output test-results/performance-topbar-responsive
 
+      - name: Library jobs ordering (chromium, dry runner)
+        working-directory: apps/webui/frontend
+        # Runs only when the scope job's selection names it (TEST-BUDGET round 3,
+        # scripts/ci_e2e_selection.py): an empty e2e_gates is an unselected run, every
+        # gate runs; ` library-jobs ` is the selection's exact token for this gate.
+        if: ${{ !cancelled() && needs.scope.outputs.e2e_tier != 'smoke' && (needs.scope.outputs.e2e_gates == '' || contains(needs.scope.outputs.e2e_gates, ' library-jobs ')) }}
+        env:
+          E2E_FOOTPRINTS_DIR: ${{ runner.temp }}/e2e-footprints/gates/library-jobs
+        run: |
+          "$GITHUB_WORKSPACE/scripts/ci_host_lock.sh" library-jobs \
+            "$GITHUB_WORKSPACE/scripts/ci_reap_port_holders.sh" 8704 5277 -- \
+            pnpm exec playwright test --config tests/e2e/playwright.library-jobs.config.ts --output test-results/library-jobs --reporter=list,./tests/e2e/support/footprint-reporter.ts
+
+      # -- Onboarding: the boot gate and a new user's first run (SETUP-25) ------
+      # Both suites existed and NO workflow ran them: fresh-install-onboarding
+      # (#2722's auto-open regression) and preflight-gate (PREFLIGHT-01) sat
+      # behind a config only a human ever invoked, and two of their assertions
+      # rotted unseen. Shares 5321/8696 with the comment-hotkey gate, so it
+      # holds THAT lock name: one port, one lock (see the fixed-port lock test).
+      - name: Preflight boot gate + fresh-install onboarding (real backends)
+        working-directory: apps/webui/frontend
+        # Runs only when the scope job's selection names it (TEST-BUDGET round 3,
+        # scripts/ci_e2e_selection.py): an empty e2e_gates is an unselected run, every
+        # gate runs; ` preflight ` is the selection's exact token for this gate.
+        if: ${{ !cancelled() && (needs.scope.outputs.e2e_gates == '' || contains(needs.scope.outputs.e2e_gates, ' preflight ')) }}
+        env:
+          E2E_FOOTPRINTS_DIR: ${{ runner.temp }}/e2e-footprints/gates/preflight
+        run: |
+          "$GITHUB_WORKSPACE/scripts/ci_host_lock.sh" comment-hotkey-gate \
+            "$GITHUB_WORKSPACE/scripts/ci_reap_port_holders.sh" 5321 5323 8696 8697 -- \
+            pnpm exec playwright test --config tests/e2e/playwright.preflight-gate.config.ts --output test-results/preflight-gate --reporter=list,./tests/e2e/support/footprint-reporter.ts
+
+      # The named gates' half of the footprint map (issue #17178): the root suite records its
+      # specs in the `root` job on another runner, so each job uploads what it measured and
+      # `e2e_footprints_refresh ledger` joins them. It passes over a run without this half.
+      # After the last dev-server gate, before the onboarding gauntlet, which records none.
+      - name: Build the named gates' footprint map
+        id: gate-footprints
+        if: ${{ !cancelled() && (github.event_name == 'push' || github.event_name == 'schedule') && github.ref == 'refs/heads/main' && needs.scope.outputs.e2e_mode != 'affected' }}
+        timeout-minutes: 2
+        continue-on-error: true
+        run: |
+          .venv/bin/python -m scripts.e2e_footprints_refresh build --gates-only \
+            --dir "${RUNNER_TEMP:?RUNNER_TEMP must be set}/e2e-footprints" \
+            --sha "$GITHUB_SHA" \
+            --out "${RUNNER_TEMP:?RUNNER_TEMP must be set}/e2e-footprints-map/.spec_footprints.json"
+
+      - name: Upload the named gates' footprint map
+        if: ${{ !cancelled() && steps.gate-footprints.outcome == 'success' }}
+        continue-on-error: true
+        uses: ./.github/actions/r2-artifact
+        with:
+          mode: upload
+          name: e2e-gate-footprints
+          path: ${{ runner.temp }}/e2e-footprints-map/.spec_footprints.json
+          include-hidden-files: true
+          if-no-files-found: error
+
+      # The onboarding gauntlet (SETUP-21..23, private-path-redacted):
+      # every test boots its own brand-new PACKAGED engine on an OS-assigned
+      # port against the production artifact, so it pins no port and needs no
+      # host lock. Known open bugs are test.fail, so a fix flips the
+      # case red until its marker is removed, never silently green.
+      - name: Onboarding gauntlet (packaged engine, production build)
+        working-directory: apps/webui/frontend
+        # Runs only when the scope job's selection names it (TEST-BUDGET round 3,
+        # scripts/ci_e2e_selection.py): an empty e2e_gates is an unselected run, every
+        # gate runs; ` onboarding ` is the selection's exact token for this gate.
+        if: ${{ steps.frontend-artifact.outcome == 'success' && !cancelled() && needs.scope.outputs.e2e_tier != 'smoke' && (needs.scope.outputs.e2e_gates == '' || contains(needs.scope.outputs.e2e_gates, ' onboarding ')) }}
+        run: pnpm exec playwright test --config tests/e2e/playwright.onboarding.config.ts --output test-results/onboarding-gauntlet
+
+      - &restore_audio
+        name: Restore the PulseAudio server (unload our null sink, previous default back)
+        # Always, even after a red suite: the server may be the host's shared,
+        # long-lived one, and the next job (or anything else on the host) must
+        # not inherit a discarding default sink or one more null-sink module.
+        if: always()
+        run: |
+          scripts/ci_host_lock.sh pulse-sink scripts/ci_pulse_sink.sh restore
+
+      - name: Upload failure artifacts
+        if: failure()
+        # Non-fatal: a byproduct upload must not red a job on a storage 403.
+        continue-on-error: true
+        uses: ./.github/actions/r2-artifact
+        with:
+          mode: upload
+          name: e2e-gate-failures
+          # The engine's own logs from each suite's fixture data dir travel with
+          # the Playwright output: twice on Sat 5 Sep 2026 the suite failed on
+          # "apps.analysis.run exited 5" and the traceback lived only here,
+          # cleaned by the next checkout before anyone read it.
+          #
+          # The glob is `*-data` rather than the one Root dir it was written for.
+          # Every suite in this job seeds its own dir (deckload-data,
+          # autoplay-stall-gate-data, comment-hotkey-gate-data,
+          # hotcue-mapping-gate-data, lyrics-words-data, preflight-gate-*-data),
+          # and only Root's were kept, so a failure in any other suite uploaded a
+          # trace with no server side to read against it. Measured on issue #3477
+          # (webkit loses its browser mid-suite): the two failures on Tue 22 Sep
+          # 2026, one on `main` and one on PR #3548, are both deckload-smoke, and
+          # both artifacts carry Root's logs while deckload-data's -- the ones
+          # covering the dead page -- were discarded with the checkout.
+          path: |
+            apps/webui/frontend/test-results/**
+            apps/webui/frontend/playwright-report/**
+            apps/webui/frontend/tests/e2e/fixtures/*-data/logs/**
+          if-no-files-found: ignore
+
+  # The root Playwright suite, in a job of its own (issue #17178, Tue 22 Dec 2026). Inside
+  # `gate` it got what the named gates left of 40 min, about 24, and stopped at test 262 to
+  # 385 of 492, and the onboarding gauntlet behind it was cut by the job limit. Apart, each
+  # job has the whole of its own limit. The setup is the gate's, by YAML anchor.
+  root:
+    name: e2e gate (root Playwright suite)
+    # trunk-quarantine feeds the root Playwright verdict
+    # (ADR-NEW-trunk-flaky-quarantine-on). !cancelled() and the scope result
+    # keep this job running when that list fails or is switched off. A bare
+    # scope-output `if` is GitHub's implicit success(), which would skip an
+    # in-scope job, and `e2e verdict` reads that skip as red.
+    needs: [scope, trunk-quarantine]
+    if: ${{ needs.scope.outputs.in_scope == 'true' && !cancelled() && needs.scope.result == 'success' }}
+    # The gate's route with one preference in front: vars.CI_RUNS_ON_E2E_ROOT, set to
+    # agentbox2's e2e runners so this suite adds nothing to agentbox3, whose disk already
+    # stalls under other tenants. It needs CI_RUNS_ON_E2E too, so the hosted-only steps
+    # still mean "hosted runner". Unset it and the suite routes exactly as the gate does.
+    runs-on: ${{ fromJSON(vars.CI_RUNS_ON_E2E && vars.CI_RUNS_ON_E2E_ROOT || (github.event_name == 'push' && github.ref == 'refs/heads/main') && vars.CI_RUNS_ON_E2E_TRUNK || (needs.scope.outputs.repair == 'true') && vars.CI_RUNS_ON_E2E_MAIN_FIX || (github.event_name == 'pull_request' && startsWith(github.head_ref, 'trunk-merge/') && github.event.pull_request.user.login == 'trunk-io[bot]' && github.event.pull_request.head.repo.full_name == github.repository) && vars.CI_RUNS_ON_E2E && vars.CI_RUNS_ON_E2E_MERGE_QUEUE || vars.CI_RUNS_ON_E2E || '"ubuntu-latest"') }}
+    # 492 tests at the slowest measured rate (262 in 1,349 s on agentbox2, with 603 s of that
+    # in failing tests) are about 43 min.
+    timeout-minutes: 60
+    env: *e2e_env
+
+    steps:
+      # The gate's own setup, step for step (YAML aliases of the anchors above).
+      # No production frontend artifact: this suite serves the app through Vite.
+      - *job_clock
+      - *reclaim_workspace
+      - *checkout
+      - *remove_debris
+      - *port_lane
+      - *assert_port_lane
+      - *reclaim_servers
+      - *enable_pnpm
+      - *setup_node
+      - *setup_python
+      - *setup_uv
+      - *stale_install_guard
+      - *sqlcipher_deps
+      - *python_deps
+      - *prove_venv
+      - *numba_cache
+      - *numba_warm
+      - *runner_preflight
+      - *frontend_deps
+      - *playwright_version
+      - *playwright_cache
+      - *playwright_browsers
+      - *audio_sink
+
       - name: Root Playwright suite (real engine + Vite)
         id: root-playwright
         working-directory: apps/webui/frontend
@@ -1644,7 +1834,7 @@ jobs:
         # Playwright's positional file filters; `full` (every other event, the
         # kill switch, a stale map, a global change) appends nothing, so the
         # invocation is today's. The footprint reporter and E2E_FOOTPRINTS_DIR
-        # record which `src/` modules each spec fetched; a push to main uploads
+        # record which `src/` modules each spec fetched; a main run uploads
         # that map below, a PR run only proves the recorder still works.
         if: ${{ !cancelled() && needs.scope.outputs.e2e_tier != 'smoke' }}
         continue-on-error: true
@@ -1655,14 +1845,13 @@ jobs:
           E2E_MODE: ${{ needs.scope.outputs.e2e_mode }}
           E2E_SPECS: ${{ needs.scope.outputs.e2e_specs }}
           JOB_STARTED: ${{ steps.job-clock.outputs.started }}
-          # The job's 40 min less this reserve: the verdict, the footprint map build and
+          # The job's 60 min less this reserve: the verdict, the footprint map build and
           # its upload run after this step and take well under a minute together.
           ROOT_DEADLINE_RESERVE_S: "240"
         run: |
           set -uo pipefail
           rm -f "${RUNNER_TEMP:?RUNNER_TEMP must be set}/junit-e2e-root.xml"
-          # No rm of E2E_FOOTPRINTS_DIR: the named gates before this step have already
-          # written gates/<name>/ under it, and runner.temp is emptied per job anyway.
+          # No rm of E2E_FOOTPRINTS_DIR: runner.temp is emptied per job.
           mkdir -p "${RUNNER_TEMP:?RUNNER_TEMP must be set}/e2e-footprints"
           spec_args=()
           if [ "${E2E_MODE}" = "affected" ]; then
@@ -1671,19 +1860,19 @@ jobs:
           else
             echo "[e2e-selection] full: running every root spec (mode=${E2E_MODE:-unset})"
           fi
-          # Stop before the job timeout, not at it (Sun 6 Dec 2026): a full root run (492
-          # tests) outgrew what the earlier gates leave of the 40 min, so every main run
-          # from Sat 28 Nov was cancelled mid-suite, the cancel skipped the footprint map
-          # steps, and durations-ledger.yml went red on a map 7 days stale. Stopped here,
-          # the step fails with rc 124 (the verdict never excuses it), and the map is still
-          # built: every spec the run did not reach is `unmeasured`, which the selector
-          # always runs. A process group kill, so the engine and Vite go with it.
+          # Stop before the job timeout, not at it (Sun 6 Dec 2026): a job cancelled mid-suite
+          # skips the footprint map steps, and durations-ledger.yml goes red on a map 7 days
+          # stale. Stopped here, the step fails with rc 124 (the verdict never excuses it), and
+          # the map is still built: every spec the run did not reach is `unmeasured`, which the
+          # selector always runs. SIGINT, not timeout's default SIGTERM: Playwright then prints
+          # every failure with its reason, writes the JUnit file and stops the engine and Vite.
+          # On SIGTERM it does none of that. The exit code is 124 either way.
           [[ "${JOB_STARTED:-}" =~ ^[0-9]+$ ]] || { echo "::error::JOB_STARTED is unset or invalid (${JOB_STARTED:-empty})" >&2; exit 1; }
-          budget=$(( JOB_STARTED + 40 * 60 - ROOT_DEADLINE_RESERVE_S - $(date +%s) ))
+          budget=$(( JOB_STARTED + 60 * 60 - ROOT_DEADLINE_RESERVE_S - $(date +%s) ))
           (( budget >= 60 )) || budget=60
           echo "[e2e-root] deadline in ${budget} s (job started $(( $(date +%s) - JOB_STARTED )) s ago)"
           set +e
-          timeout --kill-after=20 "${budget}" \
+          timeout --signal=INT --kill-after=60 "${budget}" \
             pnpm test:e2e --output test-results/root-playwright --reporter=list,junit,./tests/e2e/support/footprint-reporter.ts ${spec_args[@]+"${spec_args[@]}"}
           rc=$?
           set -e
@@ -1741,27 +1930,23 @@ jobs:
           esac
 
       # The footprint map (TEST-BUDGET round 3): only a FULL root run on main (a push,
-      # or the hourly or nightly main-tip schedule) measures every spec, so only that
-      # builds and uploads one. A red run counts (S1 round 34, Mon 9 Nov 2026): `build`
+      # the nightly, or an hourly that was not narrowed) measures every spec, so only that
+      # builds and uploads one; an `affected` run's map would hold the selected specs alone. A red run counts (S1 round 34, Mon 9 Nov 2026): `build`
       # records a failed or timed-out spec `unmeasured`, which the selector always runs,
       # and a green-only gate froze the map from Tue 3 Nov while root e2e was red on main.
       # A cancelled or skipped suite builds nothing. Both map steps carry `!cancelled()`:
       # the verdict step above fails the job on a red run, and an `if:` with no status
       # function is `success() && ...` (Sentry and Codex, PR #10552).
       #
-      # Right after the root suite, not after the LAST named gate (PR #7948's order): on
-      # main the job hit its 40 min timeout on 16 of 16 runs (Sun 8 to Mon 9 Nov), and run
-      # 42598380583 finished the root suite green, then timed out a minute short of the
-      # map. The gates before the root suite have written gates/<name>/ by now; the two
-      # dev-server gates after it (library-jobs, preflight) are absent from the map, which
-      # the selector reads as `unmeasured` and runs whenever the frontend changed.
-      # durations-ledger.yml publishes the newest map to ci-data-e2e.
+      # Specs only: the named gates run in the `gate` job, which uploads their half as
+      # `e2e-gate-footprints`. durations-ledger.yml joins the two and publishes the newest
+      # map to ci-data-e2e.
       # Non-fatal like the other byproduct uploads: a storage block never paints
       # main red; a map that fails to build is a warning here and a stale map in
       # the scope job, which runs the full suite, never a smaller one.
       - name: Build the root Playwright footprint map
         id: e2e-footprints
-        if: ${{ !cancelled() && (github.event_name == 'push' || github.event_name == 'schedule') && github.ref == 'refs/heads/main' && (steps.root-playwright.outcome == 'success' || steps.root-playwright.outcome == 'failure') }}
+        if: ${{ !cancelled() && (github.event_name == 'push' || github.event_name == 'schedule') && github.ref == 'refs/heads/main' && needs.scope.outputs.e2e_mode != 'affected' && (steps.root-playwright.outcome == 'success' || steps.root-playwright.outcome == 'failure') }}
         timeout-minutes: 2
         continue-on-error: true
         run: |
@@ -1771,7 +1956,7 @@ jobs:
             --out "${RUNNER_TEMP:?RUNNER_TEMP must be set}/e2e-footprints-map/.spec_footprints.json"
 
       - name: Upload the root Playwright footprint map
-        if: ${{ !cancelled() && (github.event_name == 'push' || github.event_name == 'schedule') && github.ref == 'refs/heads/main' && steps.e2e-footprints.outcome == 'success' }}
+        if: ${{ !cancelled() && (github.event_name == 'push' || github.event_name == 'schedule') && github.ref == 'refs/heads/main' && needs.scope.outputs.e2e_mode != 'affected' && steps.e2e-footprints.outcome == 'success' }}
         continue-on-error: true
         uses: ./.github/actions/r2-artifact
         with:
@@ -1781,82 +1966,17 @@ jobs:
           include-hidden-files: true
           if-no-files-found: error
 
-      - name: Library jobs ordering (chromium, dry runner)
-        working-directory: apps/webui/frontend
-        # Runs only when the scope job's selection names it (TEST-BUDGET round 3,
-        # scripts/ci_e2e_selection.py): an empty e2e_gates is a non-PR event, every
-        # gate runs; ` library-jobs ` is the selection's exact token for this gate.
-        if: ${{ !cancelled() && needs.scope.outputs.e2e_tier != 'smoke' && (needs.scope.outputs.e2e_gates == '' || contains(needs.scope.outputs.e2e_gates, ' library-jobs ')) }}
-        env:
-          E2E_FOOTPRINTS_DIR: ${{ runner.temp }}/e2e-footprints/gates/library-jobs
-        run: |
-          "$GITHUB_WORKSPACE/scripts/ci_host_lock.sh" library-jobs \
-            "$GITHUB_WORKSPACE/scripts/ci_reap_port_holders.sh" 8704 5277 -- \
-            pnpm exec playwright test --config tests/e2e/playwright.library-jobs.config.ts --output test-results/library-jobs --reporter=list,./tests/e2e/support/footprint-reporter.ts
-
-      # -- Onboarding: the boot gate and a new user's first run (SETUP-25) ------
-      # Both suites existed and NO workflow ran them: fresh-install-onboarding
-      # (#2722's auto-open regression) and preflight-gate (PREFLIGHT-01) sat
-      # behind a config only a human ever invoked, and two of their assertions
-      # rotted unseen. Shares 5321/8696 with the comment-hotkey gate, so it
-      # holds THAT lock name: one port, one lock (see the fixed-port lock test).
-      - name: Preflight boot gate + fresh-install onboarding (real backends)
-        working-directory: apps/webui/frontend
-        # Runs only when the scope job's selection names it (TEST-BUDGET round 3,
-        # scripts/ci_e2e_selection.py): an empty e2e_gates is a non-PR event, every
-        # gate runs; ` preflight ` is the selection's exact token for this gate.
-        if: ${{ !cancelled() && (needs.scope.outputs.e2e_gates == '' || contains(needs.scope.outputs.e2e_gates, ' preflight ')) }}
-        env:
-          E2E_FOOTPRINTS_DIR: ${{ runner.temp }}/e2e-footprints/gates/preflight
-        run: |
-          "$GITHUB_WORKSPACE/scripts/ci_host_lock.sh" comment-hotkey-gate \
-            "$GITHUB_WORKSPACE/scripts/ci_reap_port_holders.sh" 5321 5323 8696 8697 -- \
-            pnpm exec playwright test --config tests/e2e/playwright.preflight-gate.config.ts --output test-results/preflight-gate --reporter=list,./tests/e2e/support/footprint-reporter.ts
-
-      # The onboarding gauntlet (SETUP-21..23, private-path-redacted):
-      # every test boots its own brand-new PACKAGED engine on an OS-assigned
-      # port against the production artifact, so it pins no port and needs no
-      # host lock. Known open bugs are test.fail, so a fix flips the
-      # case red until its marker is removed, never silently green.
-      - name: Onboarding gauntlet (packaged engine, production build)
-        working-directory: apps/webui/frontend
-        # Runs only when the scope job's selection names it (TEST-BUDGET round 3,
-        # scripts/ci_e2e_selection.py): an empty e2e_gates is a non-PR event, every
-        # gate runs; ` onboarding ` is the selection's exact token for this gate.
-        if: ${{ steps.frontend-artifact.outcome == 'success' && !cancelled() && needs.scope.outputs.e2e_tier != 'smoke' && (needs.scope.outputs.e2e_gates == '' || contains(needs.scope.outputs.e2e_gates, ' onboarding ')) }}
-        run: pnpm exec playwright test --config tests/e2e/playwright.onboarding.config.ts --output test-results/onboarding-gauntlet
-
-      - name: Restore the PulseAudio server (unload our null sink, previous default back)
-        # Always, even after a red suite: the server may be the host's shared,
-        # long-lived one, and the next job (or anything else on the host) must
-        # not inherit a discarding default sink or one more null-sink module.
-        if: always()
-        run: |
-          scripts/ci_host_lock.sh pulse-sink scripts/ci_pulse_sink.sh restore
+      - *restore_audio
 
       - name: Upload failure artifacts
         if: failure()
-        # Non-fatal: a byproduct upload must not red a job on a storage 403.
+        # Non-fatal: a byproduct upload must not red a job on a storage 403. The engine's own
+        # logs travel with the Playwright output, as in the `gate` job.
         continue-on-error: true
         uses: ./.github/actions/r2-artifact
         with:
           mode: upload
-          name: e2e-gate-failures
-          # The engine's own logs from each suite's fixture data dir travel with
-          # the Playwright output: twice on Sat 5 Sep 2026 the suite failed on
-          # "apps.analysis.run exited 5" and the traceback lived only here,
-          # cleaned by the next checkout before anyone read it.
-          #
-          # The glob is `*-data` rather than the one Root dir it was written for.
-          # Every suite in this job seeds its own dir (deckload-data,
-          # autoplay-stall-gate-data, comment-hotkey-gate-data,
-          # hotcue-mapping-gate-data, lyrics-words-data, preflight-gate-*-data),
-          # and only Root's were kept, so a failure in any other suite uploaded a
-          # trace with no server side to read against it. Measured on issue #3477
-          # (webkit loses its browser mid-suite): the two failures on Tue 22 Sep
-          # 2026, one on `main` and one on PR #3548, are both deckload-smoke, and
-          # both artifacts carry Root's logs while deckload-data's -- the ones
-          # covering the dead page -- were discarded with the checkout.
+          name: e2e-root-failures
           path: |
             apps/webui/frontend/test-results/**
             apps/webui/frontend/playwright-report/**
@@ -2565,6 +2685,18 @@ jobs:
             pnpm exec playwright test --config tests/e2e/playwright.stretch-artifact.config.ts \
             --output test-results/stretch-artifact
 
+      - name: Extended - meter artifact (real worklet from the production build)
+        working-directory: apps/webui/frontend
+        # Fixed loopback port, so the per-suite host lock, as for the stretch
+        # artifact above. No job ran this config before (#17178): its production
+        # meter spec ran only in the root suite, which has no build/ to read.
+        if: ${{ !cancelled() }}
+        run: |
+          "$GITHUB_WORKSPACE/scripts/ci_host_lock.sh" meter-artifact \
+            "$GITHUB_WORKSPACE/scripts/ci_reap_port_holders.sh" 5322 -- \
+            pnpm exec playwright test --config tests/e2e/playwright.meter-artifact.config.ts \
+            --output test-results/meter-artifact
+
       - name: Extended - stems progress
         working-directory: apps/webui/frontend
         # Real apps.engine_core over a throwaway ffmpeg-built library, with the
@@ -2694,10 +2826,15 @@ jobs:
     needs:
       - scope
       - gate
+      - root
     # Cut 3b (Mon 9 Nov 2026, CORE): a workflow_run whose CI did not succeed admits nothing, so the
     # verdict job itself is skipped and no runner is taken to publish `skipped`; e2e verdict is not
     # a required status and nothing waits on it for a red CI head. Any other event runs as before.
-    if: ${{ always() && (github.event_name != 'workflow_run' || github.event.workflow_run.conclusion == 'success') }}
+    # An hourly run that tests nothing reports no verdict either (issue #17178), whether its
+    # commit was already tested or its diff cannot change the UI: `skipped` leaves the earlier
+    # verdict standing, where the aggregator's out-of-scope SUCCESS would put a green
+    # `e2e verdict` on a main commit whose gate is red.
+    if: ${{ always() && (github.event_name != 'workflow_run' || github.event.workflow_run.conclusion == 'success') && !(github.event_name == 'schedule' && needs.scope.outputs.in_scope == 'false') }}
     runs-on: ${{ fromJSON((github.event_name == 'pull_request' && startsWith(github.head_ref, 'trunk-merge/') && github.event.pull_request.user.login == 'trunk-io[bot]' && github.event.pull_request.head.repo.full_name == github.repository) && vars.CI_RUNS_ON_MERGE_QUEUE || vars.CI_RUNS_ON_GATE || vars.CI_RUNS_ON_LINUX || '"ubuntu-latest"') }}
     timeout-minutes: 5
     # The one job that writes: it publishes `e2e verdict` on the pull request head
@@ -2832,8 +2969,8 @@ jobs:
   # quarantine stays false: the verdict lives in the gate's own step.
   e2e-trunk-upload:
     name: Trunk e2e root report
-    needs: gate
-    if: always() && needs.gate.result != 'skipped'
+    needs: root
+    if: always() && needs.root.result != 'skipped'
     runs-on: ${{ fromJSON((github.event_name == 'pull_request' && startsWith(github.head_ref, 'trunk-merge/') && github.event.pull_request.user.login == 'trunk-io[bot]' && github.event.pull_request.head.repo.full_name == github.repository) && vars.CI_RUNS_ON_MERGE_QUEUE || vars.CI_RUNS_ON_LINUX) }}
     timeout-minutes: 10
     steps:

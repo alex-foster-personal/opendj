@@ -444,22 +444,53 @@ async function focusLibraryTrackRow(page: Page): Promise<{ stableId: string; sel
 	return { stableId: stableId!, selectorId };
 }
 
+/** Set a track's genre through the real API, which takes the current ETag as If-Match. */
+async function _setGenre(
+	request: APIRequestContext,
+	trackUrl: string,
+	genre: string | null
+): Promise<void> {
+	const current = await request.get(trackUrl);
+	const res = await request.patch(trackUrl, {
+		data: { genre },
+		headers: { 'If-Match': current.headers()['etag'] }
+	});
+	expect(res.ok(), await res.text()).toBeTruthy();
+}
+
 test('SEARCH-NAV-14786: library track selector focus survives local filter refresh', async ({
-	page
+	page,
+	request
 }) => {
 	test.setTimeout(90_000);
 	await boot(page, 'MORE');
-	const { stableId, selectorId } = await focusLibraryTrackRow(page);
-	const genreTag = page
-		.locator(`[data-testid="track-row"][data-stable-id="${stableId}"] .genre-tag`)
-		.first();
-	await expect(genreTag).toBeVisible();
-	await genreTag.click();
-	await page.waitForTimeout(350);
-	await expect(
-		page.locator(`[data-testid="track-row"][data-stable-id="${stableId}"]`)
-	).toBeVisible();
-	expect(await activeSelectorId(page)).toBe(selectorId);
+	const firstId = await page
+		.locator('[data-testid="track-row"]')
+		.first()
+		.getAttribute('data-stable-id');
+	const trackUrl = `/api/v1/tracks/${firstId}`;
+	const before = await request.get(trackUrl);
+	expect(before.ok(), await before.text()).toBeTruthy();
+	const { genre } = (await before.json()) as { genre: string | null };
+	try {
+		// The root fixture's tracks carry no genre, so give this one a tag to click.
+		await _setGenre(request, trackUrl, 'House');
+		await boot(page, 'MORE');
+		const { stableId, selectorId } = await focusLibraryTrackRow(page);
+		expect(stableId).toBe(firstId);
+		const genreTag = page
+			.locator(`[data-testid="track-row"][data-stable-id="${stableId}"] .genre-tag`)
+			.first();
+		await expect(genreTag).toBeVisible();
+		await genreTag.click();
+		await page.waitForTimeout(350);
+		await expect(
+			page.locator(`[data-testid="track-row"][data-stable-id="${stableId}"]`)
+		).toBeVisible();
+		expect(await activeSelectorId(page)).toBe(selectorId);
+	} finally {
+		await _setGenre(request, trackUrl, genre);
+	}
 });
 
 test('SEARCH-NAV-14786: missing track falls back to library section selector', async ({ page }) => {
@@ -474,8 +505,9 @@ test('SEARCH-NAV-14786: missing track falls back to library section selector', a
 	}, 'title:contains:zzxxyy_nomatch_13428');
 	await page.waitForTimeout(300);
 	expect(await activeSelectorId(page)).not.toBe(selectorId);
-	const id = await activeSelectorId(page);
-	expect(id === 'library' || (id?.startsWith('library.track.') ?? false)).toBe(true);
+	// planSelectorFocusAfterRefresh: the nearest sibling in the library section (a pane
+	// leaf such as the search field counts, #13703), else the section itself.
+	expect(await activeSelectorId(page)).toMatch(/^library(\.|$)/);
 });
 
 test('SEARCH-NAV-14786: filter refresh does not steal focus from search input', async ({

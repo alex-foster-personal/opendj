@@ -20,6 +20,7 @@ const read = (rel) => readFileSync(`${ROOT}${rel}`, 'utf8');
 
 const mixer = read('src/lib/components/rb/Mixer.svelte');
 const browser = read('src/lib/components/rb/BrowserPanel.svelte');
+const filterStrip = read('src/lib/components/rb/browser/LibraryFilterStrip.svelte');
 
 /** Body of the first brace block whose opening `{` follows `index`. */
 function blockAt(source, index) {
@@ -100,8 +101,9 @@ test('compact tiers wrap controls and never hide them or scale fonts', () => {
 test('@media baseline unchanged in touched files', () => {
 	assert.deepEqual(mediaQueries(mixer), ['(prefers-reduced-motion: reduce)']);
 	// PERF-UI-01 pane-header uses 800px to match LIBUX-17 (performance-library-panels).
+	// The filter strip's reduced-motion rule moved with it into LibraryFilterStrip.svelte.
+	assert.deepEqual(mediaQueries(filterStrip), ['(prefers-reduced-motion: reduce)']);
 	assert.deepEqual(mediaQueries(browser), [
-		'(prefers-reduced-motion: reduce)',
 		'(max-height: 800px)',
 		'(max-height: 1002px)',
 		'(prefers-reduced-motion: reduce)'

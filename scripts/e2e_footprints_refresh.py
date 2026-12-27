@@ -7,9 +7,10 @@ dev server log every `src/` module the browser fetches
 (`apps/webui/frontend/vite-e2e-footprints.ts`) and the footprint reporter log when each
 spec's tests ran (`tests/e2e/support/footprint-reporter.ts`). `build` joins the two.
 
-Maintained the way `.test_durations` is (scripts/ci_durations_ledger.py): the e2e gate
-uploads a map from every full root run on a push to main as the R2 artifact
-`e2e-spec-footprints`; `durations-ledger.yml` publishes the newest one as the only
+Maintained the way `.test_durations` is (scripts/ci_durations_ledger.py): every full main
+run uploads two halves to R2, the root suite's specs (`e2e-spec-footprints`, the `root` job)
+and the named gates (`e2e-gate-footprints`, the `gate` job on another runner);
+`durations-ledger.yml` joins the newest pair and publishes it as the only
 file of a parentless commit on the `ci-data-e2e` branch every six hours; the scope job
 fetches that commit's map, and falls back to the committed seed
 `apps/webui/frontend/tests/e2e/.spec_footprints.json` when nothing is published. A PR
@@ -22,14 +23,15 @@ Subcommands (standard library only, so a bare runner `python3` can run them):
   a map for the given SHA. Refuses an empty root request or tests log: a root run that
   collected nothing is not a map. A named gate under `gates/<name>/` with a tests log but
   a missing or empty request log, or an empty tests log, is recorded `unmeasured` with
-  no files instead of aborting the map.
+  no files instead of aborting the map. `--gates-only` maps the named gates and no specs.
 - `publish`: store a built map on `ci-data-e2e` (force-moved, no history kept).
 - `fetch`: download the published map with `gh api` and write it to `--dest`; prints
   its SHA and build time. Nothing written on any failure, so the scope job's fallback
   to the seed is the absence of the file.
-- `ledger`: the scheduled half: find the newest completed main `e2e.yml` run (an hourly or
-  nightly schedule, or a push), red or green, whose `e2e-spec-footprints` artifact is on R2 (a red root run uploads one too; its
-  failed specs are `unmeasured`) and write its map to `--out`; nothing written
+- `ledger`: the scheduled half: find the newest completed main `e2e.yml` run (a nightly,
+  an hourly not narrowed to its diff, or a push), red or green, whose `e2e-spec-footprints` artifact is on R2 (a red root run uploads one too; its
+  failed specs are `unmeasured`), join the same run's `e2e-gate-footprints`, and write the
+  map to `--out`; a run without its gates is passed over; nothing written
   when none qualifies (the published map is kept, red only past `MAX_MAP_AGE_DAYS`).
 - `run`: run the root suite locally with footprints on, then every named gate in `GATES`
   unless `--gates` narrows the set (`--gates` alone is root only). The run is a full
@@ -70,6 +72,7 @@ SCHEMA = 1
 MAP_FILE = ".spec_footprints.json"
 DATA_BRANCH = "ci-data-e2e"
 ARTIFACT_NAME = "e2e-spec-footprints"
+GATE_ARTIFACT_NAME = "e2e-gate-footprints"
 SOURCE_WORKFLOW = "e2e.yml"
 #: The main e2e.yml events that build a map: the hourly and nightly main-tip schedules, which
 #: concurrency never cancels mid-run, and a push to main (86 of the last 100 were cancelled).
@@ -102,7 +105,8 @@ GATES: dict[str, tuple[str, tuple[str, ...]]] = {
     "preflight": ("playwright.preflight-gate.config.ts", ()),
 }
 MAX_MAP_AGE_DAYS = 7
-RUNS_TO_SCAN = 20
+#: Past a day of hourly runs, which build no map when skipped or narrowed, to the nightly behind them.
+RUNS_TO_SCAN = 50
 FETCH_GH_TIMEOUT_S = 15
 HEX40 = re.compile(r"^[0-9a-f]{40}$")
 
@@ -130,6 +134,10 @@ class R2Store:
 
 class MapError(Exception):
     """A map that must not be published, installed or selected over."""
+
+
+class _Unusable(Exception):
+    """This run has no whole, valid map; `ledger` looks at the next older run."""
 
 
 # ---------------------------------------------------------------------------
@@ -226,14 +234,15 @@ def _gate_entry(specs: dict[str, dict], collected: list[str]) -> dict:
     }
 
 
-def build(footprints_dir: Path, sha: str, repo_root: Path, now: datetime) -> dict:
+def build(footprints_dir: Path, sha: str, repo_root: Path, now: datetime, gates_only: bool = False) -> dict:
     """The map from a run's logs: the root suite at the top of `footprints_dir`, and one
     named gate per `gates/<name>/` directory beneath it (absent gates stay unmeasured).
     A gate directory with `tests.jsonl` but a missing or empty request log, or an empty
-    tests log, is recorded `unmeasured` with no files."""
+    tests log, is recorded `unmeasured` with no files. With `gates_only` the root suite ran
+    in another job, so the map carries the gates and no specs (`join_gates` adds it to one)."""
     if not HEX40.match(sha):
         raise MapError(f"sha {sha!r} is not a 40-hex commit")
-    requests, tests, collected = _run_logs(footprints_dir)
+    requests, tests, collected = ([], [], []) if gates_only else _run_logs(footprints_dir)
     path_set = {row["path"] for row in requests}
     gates: dict[str, dict] = {}
     measured: list[tuple[str, list[dict], list[dict], list[str]]] = []
@@ -273,18 +282,41 @@ def build(footprints_dir: Path, sha: str, repo_root: Path, now: datetime) -> dic
     }
 
 
+def join_gates(footprints: dict, gate_map: dict) -> dict:
+    """`footprints` with the gates of `gate_map`, the same run's other half, on one path index."""
+    paths = sorted({*footprints["paths"], *gate_map["paths"]})
+    index_of = {path: i for i, path in enumerate(paths)}
+
+    def reindexed(entries: dict[str, dict], old_paths: list[str]) -> dict[str, dict]:
+        return {
+            name: {**entry, "files": sorted(index_of[old_paths[i]] for i in entry["files"])}
+            for name, entry in entries.items()
+        }
+
+    return {
+        **footprints,
+        "paths": paths,
+        "specs": reindexed(footprints["specs"], footprints["paths"]),
+        "gates": {
+            **reindexed(footprints["gates"], footprints["paths"]),
+            **reindexed(gate_map["gates"], gate_map["paths"]),
+        },
+    }
+
+
 def render(footprints: dict) -> str:
     return json.dumps(footprints, indent=1, separators=(",", ": ")) + "\n"
 
 
-def validate(raw: object, label: str) -> dict:
+def validate(raw: object, label: str, needs: str = "specs") -> dict:
+    """A map of this schema with at least one entry in `needs`: `gates` for the gate job's half."""
     if not isinstance(raw, dict) or raw.get("schema") != SCHEMA:
         raise MapError(f"{label}: not a schema {SCHEMA} footprint map")
     if not isinstance(raw.get("sha"), str) or not HEX40.match(raw["sha"]):
         raise MapError(f"{label}: sha is not a 40-hex commit")
     datetime.fromisoformat(str(raw.get("built")))
-    if not isinstance(raw.get("specs"), dict) or not raw["specs"]:
-        raise MapError(f"{label}: no specs")
+    if not isinstance(raw.get("specs"), dict) or not raw.get(needs):
+        raise MapError(f"{label}: no {needs}")
     if not isinstance(raw.get("paths"), list) or not raw["paths"]:
         raise MapError(f"{label}: no paths")
     if not isinstance(raw.get("gates", {}), dict):
@@ -361,6 +393,39 @@ def fetch(repo: str, dest: Path, api: Api = _bounded_gh) -> str:
 # ---------------------------------------------------------------------------
 
 
+def _artifact_map(repo: str, name: str, run_id: int, store: ArtifactStore, needs: str = "specs") -> dict:
+    """The valid map in this run's artifact `name`; `_Unusable` without one, `MapError` when R2 fails."""
+    key = r2_artifact.object_key(repo, name, str(run_id))
+    try:
+        raw = store.read_member(key, MAP_FILE) if store.exists(key) else None
+    except r2_artifact.R2Error as exc:
+        raise MapError(f"R2 lookup of {key} failed: {exc}") from exc
+    if raw is None:
+        raise _Unusable(f"run {run_id}: no {name} artifact")
+    try:
+        return validate(json.loads(raw), f"run {run_id}", needs)
+    except (MapError, ValueError) as exc:
+        raise _Unusable(f"run {run_id}: {name}: {exc}") from exc
+
+
+def _run_map(repo: str, run_id: int, now: datetime, store: ArtifactStore) -> dict:
+    """The run's whole map, specs and named gates. Never the specs alone: the selector would
+    no longer know which gate owns a changed spec, so a run without its gates is passed over."""
+    footprints = _artifact_map(repo, ARTIFACT_NAME, run_id, store)
+    days = _age_days(footprints, now)
+    if days > MAX_MAP_AGE_DAYS:
+        # Republishing it would renew the publication date of a map the selector
+        # already rejects by `built`, and keep this workflow green while every
+        # in-scope PR runs FULL (Codex, PR #7948).
+        raise _Unusable(f"run {run_id}: map built {days:.1f} days ago, over the {MAX_MAP_AGE_DAYS}-day limit")
+    if footprints["gates"]:
+        return footprints  # a run from before the root suite had its own job holds both halves
+    gate_map = _artifact_map(repo, GATE_ARTIFACT_NAME, run_id, store, needs="gates")
+    if gate_map["sha"] != footprints["sha"]:
+        raise _Unusable(f"run {run_id}: {GATE_ARTIFACT_NAME} is of {gate_map['sha'][:9]}, not {footprints['sha'][:9]}")
+    return join_gates(footprints, gate_map)
+
+
 def ledger(repo: str, out: Path, now: datetime, api: Api = _gh, store: ArtifactStore | None = None) -> str:
     """Write the newest qualifying main run's map (schedule or push) to `out`, or keep the published one."""
     store = R2Store() if store is None else store
@@ -381,29 +446,10 @@ def ledger(repo: str, out: Path, now: datetime, api: Api = _gh, store: ArtifactS
     )
     skipped: list[str] = []
     for run in runs:
-        key = r2_artifact.object_key(repo, ARTIFACT_NAME, str(run["id"]))
         try:
-            present = store.exists(key)
-        except r2_artifact.R2Error as exc:
-            raise MapError(f"R2 lookup of {key} failed: {exc}") from exc
-        if not present:
-            skipped.append(f"run {run['id']}: no {ARTIFACT_NAME} artifact")
-            continue
-        try:
-            raw = store.read_member(key, MAP_FILE)
-        except r2_artifact.R2Error as exc:
-            raise MapError(f"R2 read of {key}:{MAP_FILE} failed: {exc}") from exc
-        try:
-            footprints = validate(json.loads(raw), f"run {run['id']}")
-        except (MapError, ValueError) as exc:
-            skipped.append(f"run {run['id']}: {exc}")
-            continue
-        days = _age_days(footprints, now)
-        if days > MAX_MAP_AGE_DAYS:
-            # Republishing it would renew the publication date of a map the selector
-            # already rejects by `built`, and keep this workflow green while every
-            # in-scope PR runs FULL (Codex, PR #7948).
-            skipped.append(f"run {run['id']}: map built {days:.1f} days ago, over the {MAX_MAP_AGE_DAYS}-day limit")
+            footprints = _run_map(repo, int(run["id"]), now, store)
+        except _Unusable as exc:
+            skipped.append(str(exc))
             continue
         out.parent.mkdir(parents=True, exist_ok=True)
         out.write_text(render(footprints), encoding="utf-8", newline="\n")
@@ -524,6 +570,7 @@ def main(argv: list[str] | None = None, api: Api = _gh, send: Send = _gh_send, n
     p_build.add_argument("--dir", type=Path, required=True, help="the E2E_FOOTPRINTS_DIR of a full run")
     p_build.add_argument("--sha", required=True)
     p_build.add_argument("--out", type=Path, required=True)
+    p_build.add_argument("--gates-only", action="store_true", help="map the named gates and no root specs")
     p_build.add_argument("--repo-root", type=Path, default=Path(__file__).resolve().parents[1])
     p_publish = sub.add_parser("publish")
     p_publish.add_argument("--repo", required=True)
@@ -549,7 +596,7 @@ def main(argv: list[str] | None = None, api: Api = _gh, send: Send = _gh_send, n
     when = now or datetime.now(UTC)
     try:
         if args.command == "build":
-            footprints = build(args.dir, args.sha, args.repo_root, when)
+            footprints = build(args.dir, args.sha, args.repo_root, when, gates_only=args.gates_only)
             args.out.parent.mkdir(parents=True, exist_ok=True)
             args.out.write_text(render(footprints), encoding="utf-8", newline="\n")
             print(

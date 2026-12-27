@@ -99,7 +99,7 @@ class Selection:
         return item
 
 
-def _engine_reason(changed: Sequence[str], root: Path) -> str | None:
+def engine_reason(changed: Sequence[str], root: Path) -> str | None:
     """Why this is an engine change, or None; Python outside the engine's reach is a note."""
     for path in changed:
         for pattern, why in ENGINE_PATTERNS:
@@ -212,7 +212,7 @@ def select_items(
     if full is not None:
         raise FullSuite(full)
     selection = Selection()
-    engine = _engine_reason(changed, root)
+    engine = engine_reason(changed, root)
     if engine is not None:
         _select_engine(engine, footprints, selection)
     src_changed = any(p.startswith(FRONTEND + "src/") for p in changed)

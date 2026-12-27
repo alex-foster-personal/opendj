@@ -39,6 +39,9 @@ import {
 	installDestinationTap,
 	sampleDestinationRms
 } from './support/destination-audio-tap';
+import { unmuteSavedMasterBeforeEach } from './support/master-mute';
+
+unmuteSavedMasterBeforeEach();
 
 const DJIO = 'master12-cue34';
 const PREFS_STORAGE_KEY = 'mdt.rb.ui-prefs.v1';

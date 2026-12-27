@@ -95,9 +95,7 @@
 	} from '$lib/rb/technically-working.svelte';
 	import { effectivePerformanceLayout } from '$lib/rb/skin-layout';
 	import { perfViewCollapsesWavestack } from '$lib/rb/view-registry';
-	import {
-		uiPrefs
-	} from '$lib/rb/prefs.svelte';
+	import { setAppMode, uiPrefs } from '$lib/rb/prefs.svelte';
 	import { isCompactDecksActive } from '$lib/rb/compact-decks-auto.svelte';
 	import {
 		MIXER_COLUMN_ART_PX,
@@ -350,6 +348,9 @@
 		// PERFMODE-16122: what the last exit left (a held engine, or a kept config to restore).
 		const reclaim = reclaimGig();
 		const libraryGraceMs = libraryGraceMsFromSearch(location.search);
+		// RETURN TO GIG, Esc and Back pick no mode, so the posture stayed Prep and the
+		// rescue ring (Gig posture only) stopped while the set played on.
+		if (reclaim.kind !== 'none' && performanceContextFromSearch(location.search) === 'gig') setAppMode('performance');
 		noteGigRuntimeMounted();
 		installSelectorDebugHandle();
 		// Claimed before any await: a remount that has not finished hydrating must already

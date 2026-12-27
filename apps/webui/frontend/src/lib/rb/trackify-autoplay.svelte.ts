@@ -2,6 +2,7 @@
  * Trackify unsupervised single-deck autoplay controller (PERFMODE-15).
  */
 import { deckAudioClockPositionMs, deckStates, pitchRanges } from '$lib/rb/audio-engine.svelte';
+import { plainLibraryFailureText } from '$lib/rb/deck-load-failure-copy';
 import { currentGigRuntimeGeneration } from '$lib/rb/library-mode-runtime';
 import { onSilenceDropoutStopped } from '$lib/rb/silence-dropout-act';
 import { dispatchPerformanceCommand, pushToast } from '$lib/rb/performance-ipc.svelte';
@@ -407,7 +408,7 @@ async function _loadAndPlay(nextId: string, goingBack = false): Promise<void> {
 		_dequeue(nextId);
 		const message = error instanceof Error ? error.message : String(error);
 		_lastSkipReason = `skipped ${nextId}: ${message}`;
-		pushToast(`Trackify: skipped track (${message})`, 'info');
+		pushToast(`Trackify: skipped track (${plainLibraryFailureText(message)})`, 'info');
 		_triggeredFor = null;
 		const feed = getTrackifyFeedRows();
 		const deckSnap = _deckSnap();

@@ -157,6 +157,22 @@ def test_every_playlist_switch_config_spec_is_ignored_by_the_root_suite() -> Non
     assert not missing, f"root playwright.config.ts does not ignore {missing}"
 
 
+def test_every_meter_artifact_spec_is_ignored_by_the_root_suite() -> None:
+    """if a meter-artifact spec is reachable from pnpm test:e2e then it looks for
+    the worklet asset in build/, which the root suite does not have, and all its
+    tests fail (#17178: a file split left the new spec out of the ignore list)."""
+    config = (
+        REPO / "apps/webui/frontend/tests/e2e/playwright.meter-artifact.config.ts"
+    ).read_text(encoding="utf-8")
+    match = re.search(r"testMatch: \[([^\]]*)\]", config)
+    assert match, "meter-artifact config has no testMatch list"
+    specs = re.findall(r"'([^']+\.spec\.ts)'", match.group(1))
+    assert "meter-artifact-production.spec.ts" in specs, specs
+    source = ROOT_CONFIG.read_text(encoding="utf-8")
+    missing = [spec for spec in specs if f"'**/{spec}'" not in source]
+    assert not missing, f"root playwright.config.ts does not ignore {missing}"
+
+
 def test_smoke_console_exemption_stays_specific_to_the_update_failure() -> None:
     """if another resource breaks then a failing update check cannot hide it"""
     spec = SMOKE_SPEC.read_text(encoding="utf-8")

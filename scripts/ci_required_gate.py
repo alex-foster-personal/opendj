@@ -8,7 +8,9 @@ So `ci.yml` and `e2e.yml` trigger on every pull request and carry two small jobs
   `in_scope=true|false` to `$GITHUB_OUTPUT`. A pull_request event is in scope when
   the merge commit under test changes a file the workflow's list in
   `scripts/ci_pr_scope.py` does not exclude; every other event is in scope, because
-  its trigger-level filters (if any) already decided it should run. The heavy jobs
+  its trigger-level filters (if any) already decided it should run, except e2e.yml's
+  hourly run on main, scoped by the diff since its last tested commit
+  (`scripts.ci_e2e_hourly_scope`). The heavy jobs
   run only when it says `true`. For ci.yml it also writes `skip_jobs=<comma list>`
   (TEST-BUDGET round 4, Fri 30 Oct 2026): the fixed jobs in `CI_JOB_PATHS` whose
   result none of the changed files can affect. Each of those jobs carries an `if:`
@@ -32,7 +34,7 @@ So `ci.yml` and `e2e.yml` trigger on every pull request and carry two small jobs
 
 Requirements:
 - ✔︎ ✅ 🎯 A docs-only pull request is out of scope; `.planning/REQUIREMENTS.md` is in.
-- ✔︎ ✅ 🎯 A non-pull_request event is always in scope.
+- ✔︎ ✅ 🎯 A non-pull_request event is always in scope, unless it is an hourly e2e run with a diff base.
 - ✔︎ ✅ 🎯 An empty or unreadable diff is in scope or an error, never out of scope.
 - ✔︎ ✅ 🎯 The verdict passes only on (out of scope, all skipped) or (in scope, all success).
 - ✔︎ ✅ 🎯 In scope, a job `skip_jobs` names must be skipped; one it does not name must succeed.
@@ -265,7 +267,12 @@ def merge_commit_changed_files(repo: Path) -> list[str]:
             f"HEAD {parents[0] if parents else '?'} has {len(parents) - 1} parent(s), not the "
             "2 of a pull_request merge commit; check out with fetch-depth: 2"
         )
-    diff = _git(repo, "diff", "--no-renames", "--name-only", "HEAD^1", "HEAD")
+    return changed_files_since(repo, "HEAD^1")
+
+
+def changed_files_since(repo: Path, base: str) -> list[str]:
+    """Files HEAD changes against `base`, renames split so both paths are scoped."""
+    diff = _git(repo, "diff", "--no-renames", "--name-only", base, "HEAD")
     return [line for line in diff.splitlines() if line]
 
 
@@ -598,6 +605,9 @@ def _required_env(name: str) -> str:
 #: GitHub event name decides as before.
 EVENT_OVERRIDE_ENV = "MDT_CI_SCOPE_EVENT_NAME"
 SKIP_REASON_ENV = "MDT_CI_SCOPE_SKIP"
+#: The commit an hourly e2e.yml run on main is scoped against (scripts/ci_e2e_admission.py
+#: `diff_base`); unset or empty, a schedule run is not path-scoped.
+DIFF_BASE_ENV = "MDT_CI_SCOPE_DIFF_BASE"
 
 
 def resolved_event_name(environ: Mapping[str, str]) -> str:
@@ -614,12 +624,20 @@ def resolved_event_name(environ: Mapping[str, str]) -> str:
 def _run_scope(workflow: str) -> int:
     event_name = resolved_event_name(os.environ)
     skip_reason = os.environ.get(SKIP_REASON_ENV, "").strip()
+    diff_base = os.environ.get(DIFF_BASE_ENV, "").strip()
+    if diff_base and (workflow != "e2e.yml" or event_name != "schedule"):
+        raise RuntimeError(f"${DIFF_BASE_ENV} is only read for e2e.yml's schedule, not {workflow} on {event_name}")
     gate_scripts = e2e_gate_scripts(E2E_WORKFLOW.read_text(encoding="utf-8")) if workflow == "e2e.yml" else frozenset()
     if skip_reason:
         if workflow != "e2e.yml":
             raise RuntimeError(f"${SKIP_REASON_ENV} is only read for e2e.yml, not {workflow}")
         changed: list[str] = []
         decision = ScopeDecision(False, f"skipped by the scope job: {skip_reason}")
+    elif diff_base:
+        from scripts.ci_e2e_hourly_scope import decide_hourly_scope  # it imports this module
+
+        changed = changed_files_since(Path.cwd(), diff_base)
+        decision = decide_hourly_scope(changed, diff_base, gate_scripts, Path.cwd())
     else:
         changed = merge_commit_changed_files(Path.cwd()) if event_name == "pull_request" else []
         decision = decide_scope(workflow, event_name, changed, gate_scripts)

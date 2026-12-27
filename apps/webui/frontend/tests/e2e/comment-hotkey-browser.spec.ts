@@ -354,7 +354,7 @@ test.describe('global shortcuts outside text entry (issue #3528)', () => {
 		// The topbar's own pin button: FB-18c's always-on dock (#3981) carries a
 		// second one with the same name, and the checkbox under test lives in
 		// the topbar's explainer, not the dock's.
-		const pinButton = page.getByRole('banner').getByRole('button', { name: 'Drop a comment pin' });
+		const pinButton = page.getByRole('region', { name: 'Top bar' }).getByRole('button', { name: 'Drop a comment pin' });
 		const checkbox = page.getByRole('checkbox', { name: 'Show feedback comment pins' });
 		await pinButton.hover();
 		await expect(checkbox).not.toBeChecked();

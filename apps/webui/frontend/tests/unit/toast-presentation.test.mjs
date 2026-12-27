@@ -78,3 +78,19 @@ test('deck processor failures get a human headline and technical detail', () => 
 	assert.match(result.headline, /stopped unexpectedly/i);
 	assert.match(result.detail ?? '', /processor failed/);
 });
+
+test("the Player's skip note keeps its own words when the load failed on a library code", async () => {
+	// Raw, the note reads as a track title: couldn't load "Trackify: skipped track (preview failed".
+	const { plainLibraryFailureText } = await loadTypeScriptModule(
+		'src/lib/rb/deck-load-failure-copy.ts'
+	);
+	const raw = 'preview failed: TRACK_NOT_FOUND: no track with id ffff';
+	const headline = (message) =>
+		presentation.formatToastPresentation({ kind: 'info', message }).headline;
+	assert.match(headline(`Trackify: skipped track (${raw})`), /couldn't load "Trackify/);
+	assert.equal(
+		headline(`Trackify: skipped track (${plainLibraryFailureText(raw)})`),
+		'Trackify: skipped track (this track is no longer in the library)'
+	);
+	assert.equal(plainLibraryFailureText('decode failed'), 'decode failed');
+});

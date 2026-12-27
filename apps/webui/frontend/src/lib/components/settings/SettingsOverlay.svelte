@@ -26,7 +26,7 @@
 		type SettingGroupId
 	} from '$lib/settings/catalog';
 	import { applySettingChange, readSettingValue, settingUnavailable, type AllowedSettingKey } from '$lib/settings/apply';
-	import { engineRestartNeeded, restartToLoadEngine } from '$lib/audio-engine/rust-mode.svelte';
+	import { engineRestartNeeded, initRustMode, restartToLoadEngine } from '$lib/audio-engine/rust-mode.svelte';
 	import {
 		applyBooleanAction,
 		booleanKeyAction,
@@ -67,6 +67,10 @@
 		uiPrefs,
 		type AutoSyncDestination
 	} from '$lib/rb/prefs.svelte';
+
+	// Read the engine choice now: opened before Gig, the rows below would first read it
+	// inside a $derived, where its state write throws and the panel never draws.
+	initRustMode();
 
 	const INERT = 'not implemented - see PARITY-TODO';
 

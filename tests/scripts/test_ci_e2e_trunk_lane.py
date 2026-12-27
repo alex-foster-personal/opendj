@@ -144,7 +144,7 @@ def test_no_other_job_reads_the_trunk_lane() -> None:
         for job_id, job in (_jobs(path) or {}).items()
         if VARIABLE in json.dumps(job)
     ]
-    assert readers == [("e2e.yml", "gate")], readers
+    assert readers == [("e2e.yml", "gate"), ("e2e.yml", "root")], readers
     assert _jobs()["extended"]["runs-on"] == E2E_POOL_RUNS_ON
 
 

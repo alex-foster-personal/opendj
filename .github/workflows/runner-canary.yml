@@ -288,8 +288,9 @@ jobs:
           cd "$ws"
           if [ ! -d .git ]; then
             if [ -n "$(ls -A)" ]; then
-              echo "::error::$ws holds files but no .git; refusing to check out over them"
-              exit 1
+              echo "[checkout] $ws holds files but no .git; emptying it, as actions/checkout does:"
+              find "$ws" -mindepth 1 -maxdepth 1 | sed -n '1,20p'
+              find "$ws" -xdev -mindepth 1 -delete
             fi
             git init -q
             git remote add origin "$CHECKOUT_URL"

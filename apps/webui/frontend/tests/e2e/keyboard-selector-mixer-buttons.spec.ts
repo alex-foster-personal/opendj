@@ -1,10 +1,10 @@
 /**
- * #13696 (epic #9372): the channel strip's cue button, colour FX slot and R/M
- * calibration buttons are keyboard selector nodes under `mixer.ch<n>`. Drives the live
+ * #13696 (epic #9372): the channel strip's cue button and color FX slot are keyboard
+ * selector nodes under `mixer.ch<n>`. Drives the live
  * tree through window.__odjSelector, as keyboard-selector-tree.spec.ts does.
  *
  * Acceptance:
- * - [if] the mixer channel 1 group is drilled into [then] its children include mixer.ch1.cue, mixer.ch1.fx and mixer.ch1.cal [else stop]
+ * - [if] the mixer channel 1 group is drilled into [then] its children include mixer.ch1.cue and mixer.ch1.fx [else stop]
  * - [if] the selector moves from the mixer.ch1.fader region [then] it reaches the cue button by moves alone [else stop]
  * - [if] the channel is disabled (deck 3/4 in two-deck mode) [then] its new leaves are dropped with it [else stop]
  *
@@ -88,15 +88,15 @@ async function moveUntil(page: Page, dir: Dir, target: string, maxSteps: number)
 	throw new Error(`moving ${dir} never reached ${target}: ${path.join(' -> ')}`);
 }
 
-test('#13696: channel 1 children include cue, fx and cal', async ({ page }) => {
+test('#13696: channel 1 children include cue and fx, and no calibration group', async ({
+	page
+}) => {
 	test.setTimeout(90_000);
 	await boot(page, 'MORE');
 	const kids = await childIds(page, 'mixer.ch1');
-	for (const id of ['mixer.ch1.cue', 'mixer.ch1.fx', 'mixer.ch1.cal']) expect(kids).toContain(id);
-	expect((await childIds(page, 'mixer.ch1.cal')).sort()).toEqual([
-		'mixer.ch1.cal.ceiling',
-		'mixer.ch1.cal.red'
-	]);
+	for (const id of ['mixer.ch1.cue', 'mixer.ch1.fx']) expect(kids).toContain(id);
+	// R and M moved off the strips into the Levels modal on Mon 16 Nov 2026.
+	expect(kids).not.toContain('mixer.ch1.cal');
 	expect(await childIds(page, 'mixer.ch1.fx')).toContain('mixer.ch1.filter');
 	await expect(page.locator('[data-sel-node="mixer.ch1.cue"]')).toHaveAttribute(
 		'data-testid',

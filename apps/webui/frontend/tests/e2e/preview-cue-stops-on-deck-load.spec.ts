@@ -50,6 +50,9 @@
 import { expect, test, type Page } from '@playwright/test';
 
 import type { PerformanceCommand, PerformanceState } from '../../src/lib/rb/performance-ipc.svelte';
+import { unmuteSavedMasterBeforeEach } from './support/master-mute';
+
+unmuteSavedMasterBeforeEach();
 
 const TRACK_ROW = '[data-testid="track-row"]';
 /** Cue-bus RMS floor. A stopped source contributes exactly 0. */

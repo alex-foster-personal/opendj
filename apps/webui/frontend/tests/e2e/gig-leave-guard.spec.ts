@@ -56,6 +56,8 @@ async function _loadDeck1(page: Page, play: boolean): Promise<void> {
 	await picker.locator('summary[aria-label="Choose app mode"]').click();
 	await picker.locator('a.mode-card[data-testid="mode-card"][href="/performance"]').click();
 	await page.waitForURL((url) => url.pathname === '/performance' && url.search === '');
+	// Practice and Gig share a route, so only the pick itself can close the menu.
+	await expect(picker, 'choosing a mode closes the menu').not.toHaveAttribute('open');
 	await page.waitForFunction(() => window.musicDjToolsPerformance?.version === 1);
 	await page.evaluate(
 		async ({ stableId, play }) => {

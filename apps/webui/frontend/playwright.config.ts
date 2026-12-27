@@ -114,6 +114,7 @@ export default defineConfig({
 		'**/kpi-s2-capture.spec.ts', // playwright.kpi-s2-capture.config.ts (S2 press-to-audible KPI capture; operator-only)
 		'**/library-mode-perf-capture.spec.ts', // playwright.library-mode-perf.config.ts (library-mode KPI capture; operator-only)
 		'**/meter-artifact.spec.ts', // playwright.meter-artifact.config.ts (built artifact)
+		'**/meter-artifact-production.spec.ts', // playwright.meter-artifact.config.ts (reads the worklet asset out of build/)
 		'**/preflight-gate.spec.ts', // playwright.preflight-gate.config.ts (two real backends)
 		// Same owner as the line above, and for the same reason: it imports
 		// that config's PREFLIGHT_GATE_BROKEN_ORIGIN and drives the second

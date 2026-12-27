@@ -61,7 +61,8 @@ test.describe('CloudSync settings navigation doors', () => {
 	test('Cmd+, overlay CloudSync links navigate and close', async ({ page }) => {
 		await gotoShellReady(page, '/');
 		await page.keyboard.press(SETTINGS_CHORD);
-		await expect(page.getByRole('dialog', { name: 'Settings' })).toBeVisible();
+		// The dev server compiles the Settings chunk on its first open.
+		await expect(page.getByRole('dialog', { name: 'Settings' })).toBeVisible({ timeout: 30_000 });
 
 		await page.getByRole('button', { name: 'CloudSync', exact: true }).click();
 		await page.getByRole('option', { name: /CloudSync: machines & asset policy/ }).click();

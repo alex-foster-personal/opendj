@@ -9,6 +9,7 @@ from datetime import datetime
 from pathlib import Path
 
 from scripts.ci_e2e_selection_constants import (
+    BUDGET_CONTEXTS,
     BUDGET_NAME,
     FullSuite,
     GATES,
@@ -118,8 +119,8 @@ class BudgetConfig:
     #: gate is never free to the budget.
     static_gates_min: dict[str, float]
 
-    def for_context(self, queue_draft: bool) -> float:
-        return self.minutes["queue_draft" if queue_draft else "pr_head"]
+    def for_context(self, context: str) -> float:
+        return self.minutes[context]
 
 
 def load_budget(path: Path) -> BudgetConfig:
@@ -135,7 +136,7 @@ def load_budget(path: Path) -> BudgetConfig:
     try:
         model = raw["model"]
         config = BudgetConfig(
-            minutes={context: float(raw["runner_minutes"][context]) for context in ("pr_head", "queue_draft")},
+            minutes={context: float(raw["runner_minutes"][context]) for context in BUDGET_CONTEXTS},
             root_overhead_min=float(model["root_overhead_min"]),
             gate_overhead_min=float(model["gate_overhead_min"]),
             min_per_recorded_minute=float(model["min_per_recorded_minute"]),

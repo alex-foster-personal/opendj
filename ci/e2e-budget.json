@@ -7,13 +7,16 @@
     "frontend PR is about 4). scripts/ci_e2e_selection.py prices its selection with the model",
     "below and takes the best-ranked root specs and named gates until the budget is spent;",
     "what it drops is listed under `budget` in e2e-selection.json so an escape can be attributed.",
+    "main_hourly is the two gate jobs' own time limits (40 and 60 min), so an hourly run on main",
+    "drops nothing the diff affects; it narrows by the diff, not by a price.",
     "JSON, not YAML, because the scope job runs on the runner's bare python3 (no PyYAML);",
     "the shape mirrors ci/test-budget.yml (round 0). Decision record:",
     "private-path-redacted."
   ],
   "runner_minutes": {
     "pr_head": 4,
-    "queue_draft": 4
+    "queue_draft": 4,
+    "main_hourly": 100
   },
   "model": {
     "comment": [

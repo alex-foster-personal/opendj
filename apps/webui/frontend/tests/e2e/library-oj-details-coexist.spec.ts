@@ -10,6 +10,8 @@
  */
 import { expect, test, type Page } from '@playwright/test';
 
+import { spendBootLanding } from './support/boot-landing';
+
 const DOCK = '.assistant-dock';
 const DETAILS = '.library-root .inspector';
 const LIST = '.library-root .rb-browser .list-panel';
@@ -36,16 +38,8 @@ async function stubAssistant(page: Page): Promise<void> {
 }
 
 async function gotoLibrary(page: Page): Promise<void> {
-	await page.goto('/');
-	await page.evaluate(() => {
-		const key = 'mdt.rb.ui-prefs.v1';
-		const raw = localStorage.getItem(key);
-		const prefs = raw ? JSON.parse(raw) : {};
-		localStorage.setItem(
-			key,
-			JSON.stringify({ ...prefs, start_menu_skip: true, app_mode: 'library' })
-		);
-	});
+	// A hand-written prefs blob is refused as malformed, so take the landing a user gets.
+	await spendBootLanding(page);
 	await page.goto('/');
 	await expect(page.locator('[data-testid="library-workspace"]')).toBeVisible({ timeout: 30_000 });
 }
@@ -65,8 +59,15 @@ test('LIBWS-16155: OJ and the track details stay open together without overlap',
 	await page.setViewportSize(SIZES[1]);
 	await gotoLibrary(page);
 	await expect(page.locator(DETAILS)).toBeVisible();
+	// OJ mounts after the boot window; before that nothing listens for its chord.
+	await expect(page.locator('.assistant-tab, .oj-floating-icon').first()).toBeVisible({
+		timeout: 30_000
+	});
 	await page.keyboard.press(process.platform === 'darwin' ? 'Meta+i' : 'Control+i');
 	await expect(page.locator(DOCK)).toBeVisible({ timeout: 30_000 });
+	// The chord opens OJ as a floating popover (OJ-MON16); this rule is about the side panel.
+	await page.getByRole('button', { name: 'Expand OJ to the side panel' }).click();
+	await expect(page.locator(DOCK)).toHaveAttribute('data-oj-view', 'panel');
 	await expect(page.locator('[data-testid="library-workspace"]')).toHaveAttribute(
 		'data-oj',
 		'docked'

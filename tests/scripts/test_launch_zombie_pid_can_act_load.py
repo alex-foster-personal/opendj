@@ -16,6 +16,10 @@ import pytest
 
 from apps.shared import platform_paths
 
+# These build the desktop crate (minutes on a cold target/), but the durations ledger records them from runs where it
+# was warm. Marked slow so the fast tier's 120 s per-test limit never meets a cold build; the shards still run them.
+builds_the_desktop_crate = pytest.mark.slow
+
 CRATE = platform_paths.PROJECT_ROOT / "apps" / "desktop" / "src-tauri"
 LAUNCH_RS = CRATE / "src" / "launch.rs"
 TEST_NAME = "launch::tests::pid_can_act_rejects_a_zombie_child"
@@ -119,6 +123,7 @@ def _zombie_test_block(launch_rs: str) -> str:
     return match.group(0)
 
 
+@builds_the_desktop_crate
 def test_pid_can_act_zombie_green_under_parallel_cargo_on_linux() -> None:
     """[if] parallel cargo test on a loaded runner [then] pid_can_act zombie test stays green, [else stop]."""
     if sys.platform != "linux":
@@ -141,6 +146,7 @@ def test_pid_can_act_zombie_waits_for_readiness_not_fixed_sleep() -> None:
     assert "thread::sleep(Duration::from_millis(50));" not in block
 
 
+@builds_the_desktop_crate
 def test_pid_can_act_zombie_reap_tail_unchanged() -> None:
     """[if] a zombie answers pid_alive and fails pid_can_act [then] waitpid reaps it dead, [else stop]."""
     _require_desktop_cargo_or_skip()

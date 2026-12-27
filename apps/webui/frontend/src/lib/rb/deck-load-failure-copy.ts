@@ -109,6 +109,16 @@ export function plainLibraryLoadSentence(code: string, detail: string): string |
 	return sentenceFor(code, words);
 }
 
+/**
+ * `text` in plain words when it carries a library code, else unchanged. For a message
+ * that wraps a load failure in its own sentence: left raw, the toast formatter would
+ * read everything before the code as a track title.
+ */
+export function plainLibraryFailureText(text: string): string {
+	const code = libraryFailureCodeInText(text);
+	return (code === undefined ? undefined : LIBRARY_LOAD_FAILURE_WORDS.get(code)) ?? text;
+}
+
 /** Headline for one coded library failure. `deck` null leaves the deck unnamed. */
 export function deckLoadPlainHeadline(
 	deck: number | null,

@@ -32,6 +32,8 @@ test('admin entitlements inspector lists capabilities and live refusals', async 
 	await expect(ledgerRow.locator('.refusal')).toHaveCount(0);
 	await expect(ledgerRow).toHaveAttribute('title', 'progressLedger: true. Offered.');
 	await expect(panel.locator('.fatal')).toHaveCount(0);
+	// The raw ledger cards sit under the collapsed "Technical detail" since #16208.
+	await page.getByText('Technical detail', { exact: true }).click();
 	await expect(page.getByRole('heading', { name: 'Demucs farm KPI ledger' })).toBeVisible();
 	await expect(page.locator('#lyrics-generator')).toHaveCount(0);
 });

@@ -30,6 +30,11 @@ async function _openPerformance(page: Page): Promise<void> {
 test('[if] the 2-deck explainer opens [then] its neighbours keep their exact boxes, [else stop]', async ({
 	page
 }) => {
+	// The view icons are live buttons only in single-click mode; the default one-button
+	// strip makes them inert, and hides them below 1448px (FICON-14921).
+	await page.addInitScript(() => {
+		localStorage.setItem('mdt.rb.feature-icon-single-click', '1');
+	});
 	await _openPerformance(page);
 	const trigger = page.getByRole('button', { name: '2 deck view' });
 	const neighbours = [

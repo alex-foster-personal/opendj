@@ -48,12 +48,12 @@ class Record:
 @dataclass(frozen=True)
 class Revisions:
     """The merge commit's base and head, whether the map's age and ancestry are checked, and
-    the budget context (a Trunk queue draft's head ref starts with `trunk-merge/`)."""
+    the budget context (one of `BUDGET_CONTEXTS`)."""
 
     base: str = "HEAD^1"
     head: str = "HEAD"
     fresh: bool = True
-    queue_draft: bool = False
+    context: str = "pr_head"
 
 
 #: The pull_request checkout: GitHub's test merge commit against its base parent.
@@ -95,9 +95,8 @@ def _narrow(
         # committed seed is built on this PR's own branch, which only the head contains.
         check_fresh(footprints, now, revisions.head, git)
     selection = select_items(changed, footprints, root=root, base=revisions.base, head=revisions.head, git=git)
-    context = "queue_draft" if revisions.queue_draft else "pr_head"
-    budget = config.for_context(revisions.queue_draft) if budget_minutes is None else budget_minutes
-    return footprints, selection, fit(selection, config, budget, context)
+    budget = config.for_context(revisions.context) if budget_minutes is None else budget_minutes
+    return footprints, selection, fit(selection, config, budget, revisions.context)
 
 
 def decide(

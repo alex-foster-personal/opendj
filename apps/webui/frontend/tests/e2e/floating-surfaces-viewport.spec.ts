@@ -93,7 +93,7 @@ test('hover tile, comment pin, and QuickDraw stay inside the viewport from the b
 	await expect(hoverTile).toHaveCount(0, { timeout: 2_000 });
 
 	// Topbar pin, not FB-18c's dock pin of the same name (#3981).
-	await page.getByRole('banner').getByRole('button', { name: 'Drop a comment pin' }).click();
+	await page.getByRole('region', { name: 'Top bar' }).getByRole('button', { name: 'Drop a comment pin' }).click();
 	await expect(page.locator('.fb-place-overlay')).toBeVisible({ timeout: 10_000 });
 	await page.locator('.fb-place-overlay').click({ position: { x: brX, y: brY } });
 	await page.locator('.fb-bubble-text').fill('viewport clamp probe');

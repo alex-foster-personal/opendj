@@ -207,6 +207,7 @@
 	} from '$lib/keyboard/selector-register';
 	import { requestBrowserSearch } from '$lib/rb/browser-search';
 	import SpinnerIcon from './browser/SpinnerIcon.svelte';
+	import LibraryFilterStrip from './browser/LibraryFilterStrip.svelte';
 	import {
 		BLANK_PLAYLIST_GRACE_MS,
 		DEFAULT_PLAYLIST_NAME,
@@ -5098,7 +5099,7 @@
 						/>
 					</svg>
 				</button>
-				<div class="library-filter-strip" role="group" aria-label="Library filters">
+				<LibraryFilterStrip>
 				<label class="hide-broken" title={formatHideBrokenCheckboxTooltip()}>
 					<input
 						type="checkbox"
@@ -5186,7 +5187,7 @@
 					/>
 					<span>{LIBRARY_FILTER_LABELS.offline.name}</span>
 				</label>
-				</div>
+				</LibraryFilterStrip>
 				<button
 					type="button"
 					class="rb-lit-button nav-back"
@@ -5994,31 +5995,6 @@
 	 * Capping it at the stack's width lets the search field shrink instead. */
 	.search-stack > :global(.explainer) {
 		max-width: 100%;
-	}
-	.library-filter-strip {
-		display: flex;
-		align-items: center;
-		gap: 8px;
-		flex: 0 1 auto;
-		min-width: 176px;
-		max-width: 220px;
-		overflow: hidden;
-		white-space: nowrap;
-		mask-image: linear-gradient(90deg, #000 0%, #000 calc(100% - 24px), transparent 100%);
-		transition: max-width 180ms ease;
-	}
-	.library-filter-strip:hover,
-	.library-filter-strip:focus-within {
-		max-width: min(80vw, 900px);
-		mask-image: none;
-	}
-	.library-filter-strip > * {
-		flex: none;
-	}
-	@media (prefers-reduced-motion: reduce) {
-		.library-filter-strip {
-			transition: none;
-		}
 	}
 	.search-options {
 		display: flex;

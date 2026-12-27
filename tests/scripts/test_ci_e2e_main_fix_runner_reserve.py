@@ -53,10 +53,10 @@ import yaml
 from tests.scripts.ci_runner_routes import (
     E2E_GATE_RUNS_ON,
     E2E_MAIN_FIX_DISJUNCT,
-    E2E_REPAIR_GUARD,
     E2E_MERGE_QUEUE_DISJUNCT,
     E2E_POOL_RUNS_ON,
     E2E_POOL_TAIL,
+    E2E_REPAIR_GUARD,
     E2E_TRUNK_DISJUNCT,
     SHARD_RUNS_ON,
 )
@@ -151,7 +151,7 @@ def test_no_other_job_reads_the_e2e_reserve() -> None:
         for job_id, job in (_jobs(path) or {}).items()
         if VARIABLE in json.dumps(job)
     ]
-    assert readers == [("e2e.yml", GATE_JOB)], readers
+    assert readers == [("e2e.yml", GATE_JOB), ("e2e.yml", "root")], readers
     assert _runs_on("extended") == E2E_POOL_RUNS_ON, "the nightly job keeps the e2e pool"
 
 

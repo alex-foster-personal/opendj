@@ -44,6 +44,9 @@ import {
 	installDestinationTap,
 	sampleDestinationRms
 } from './support/destination-audio-tap';
+import { unmuteSavedMasterBeforeEach } from './support/master-mute';
+
+unmuteSavedMasterBeforeEach();
 
 const UI_BASE = (
 	process.env.PERFORMANCE_E2E_BASE_URL ??

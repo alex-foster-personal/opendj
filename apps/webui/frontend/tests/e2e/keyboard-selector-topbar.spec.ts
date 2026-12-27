@@ -83,7 +83,7 @@ test('#13700: drilling into the topbar lands on its leftmost control', async ({ 
 	await start(page, 'topbar');
 	const first = await page.evaluate(() => window.__odjSelector!.drillIn());
 	expect(first).toBe(leaves[0].id);
-	expect(first).toBe('topbar.analysis-source');
+	expect(first, 'the mode selector is first at top left (PERFMODE-16136)').toBe('topbar.mode');
 });
 
 test('#13700: moving right from a topbar leaf reaches the next control to its right', async ({

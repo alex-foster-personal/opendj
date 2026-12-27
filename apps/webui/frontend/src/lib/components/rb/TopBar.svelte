@@ -241,6 +241,8 @@
 
 	function _selectAppMode(modeId: (typeof APP_MODES)[number]['id']): void {
 		applyAppModeSelection(modeId);
+		// Practice and Gig share this route, so the bar stays mounted across the pick.
+		if (modePickerEl) modePickerEl.open = false;
 	}
 
 	const autoPlayTitle: string = $derived.by(() => {

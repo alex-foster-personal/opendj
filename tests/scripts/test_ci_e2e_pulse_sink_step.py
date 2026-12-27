@@ -25,7 +25,7 @@ LOCKED_SETUP = "scripts/ci_host_lock.sh pulse-sink scripts/ci_pulse_sink.sh setu
 LOCKED_RESTORE = "scripts/ci_host_lock.sh pulse-sink scripts/ci_pulse_sink.sh restore"
 
 
-def test_both_jobs_run_the_sink_lifecycle_locked_and_always_restore() -> None:
+def test_every_audio_job_runs_the_sink_lifecycle_locked_and_always_restore() -> None:
     """[if] a job sets up or restores the sink unlocked, or skips restore on red [then] fail,
     [else stop]."""
     doc = yaml.safe_load(E2E.read_text(encoding="utf-8"))
@@ -47,6 +47,6 @@ def test_both_jobs_run_the_sink_lifecycle_locked_and_always_restore() -> None:
         r = steps[restore[0]]
         assert str(r.get("if", "")).strip() == "always()", f"{job}: restore must always run"
         assert LOCKED_RESTORE in r["run"], f"{job}: restore is not the locked script"
-        last_suite = max(i for i, run in enumerate(runs) if "playwright test" in run)
+        last_suite = max(i for i, run in enumerate(runs) if "playwright test" in run or "test:e2e" in run)
         assert restore[0] > last_suite, f"{job}: restore must follow the last suite"
-    assert seen == 2, f"expected the gate and extended jobs, saw {seen}"
+    assert seen == 3, f"expected the gate, root and extended jobs, saw {seen}"

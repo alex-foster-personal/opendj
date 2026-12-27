@@ -135,6 +135,9 @@ E2E_GATE_RUNS_ON = (
     f"${{{{ fromJSON({E2E_TRUNK_DISJUNCT} || {E2E_MAIN_FIX_DISJUNCT} || "
     f"{E2E_MERGE_QUEUE_DISJUNCT} || {E2E_POOL_TAIL}"
 )
+#: e2e.yml's `root` job (issue #17178): the gate's route behind its own opt-in preference.
+E2E_ROOT_DISJUNCT = "vars.CI_RUNS_ON_E2E && vars.CI_RUNS_ON_E2E_ROOT"
+E2E_ROOT_RUNS_ON = E2E_GATE_RUNS_ON.replace("fromJSON(", f"fromJSON({E2E_ROOT_DISJUNCT} || ", 1)
 
 
 #: The main-push reserve (Mon 2 Nov 2026): a push to main prefers the opt-in

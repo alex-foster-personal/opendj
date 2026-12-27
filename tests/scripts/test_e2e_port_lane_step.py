@@ -85,13 +85,13 @@ def test_every_ci_pytest_job_derives_and_asserts_the_lane_before_pytest_runs() -
 
 def test_lane_derivation_step_precedes_the_dynamic_pool_claim() -> None:
     """if the lane step is missing or late then the claim runs unlaned"""
-    steps = _e2e_job_steps("gate")
+    steps = _e2e_job_steps("root")
     names = [step.get("name") for step in steps]
     runs = [step.get("run") or "" for step in steps]
 
-    assert LANE_STEP_NAME in names, "gate job is missing the port-lane derivation step"
+    assert LANE_STEP_NAME in names, "root job is missing the port-lane derivation step"
     claim_indices = [i for i, run in enumerate(runs) if CLAIMING_RUN_SNIPPET in run]
-    assert claim_indices, f"gate job no longer runs {CLAIMING_RUN_SNIPPET!r}; update this test"
+    assert claim_indices, f"root job no longer runs {CLAIMING_RUN_SNIPPET!r}; update this test"
 
     lane_index = names.index(LANE_STEP_NAME)
     assert lane_index < min(claim_indices), (

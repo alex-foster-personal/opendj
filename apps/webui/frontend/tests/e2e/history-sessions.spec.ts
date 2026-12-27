@@ -1,5 +1,5 @@
 /** NAV-16618: real session stores, history routes and the mounted browser command adapter. */
-import { expect, test, type Page } from '@playwright/test';
+import { expect, test, type Locator, type Page } from '@playwright/test';
 import { execFileSync } from 'node:child_process';
 import { readFileSync, writeFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
@@ -49,6 +49,11 @@ async function selectPane(page: Page, playlistId: string): Promise<void> {
 	}, playlistId);
 }
 
+/** A column header by its printed label: its accessible name is the whole explainer (#1092). */
+function header(page: Page, label: string): Locator {
+	return page.getByRole('columnheader').filter({ has: page.getByText(label, { exact: true }) });
+}
+
 async function visibleIds(page: Page): Promise<string[]> {
 	return page
 		.getByTestId('track-row')
@@ -66,9 +71,9 @@ test('current and prior sessions reuse collection rows through rail clicks and c
 	await expect(current).toContainText('1');
 	await current.click();
 	await expect.poll(() => visibleIds(page)).toEqual([fixture.stable_ids[0]]);
-	await expect(page.getByRole('columnheader', { name: 'Track Title', exact: true })).toBeVisible();
-	await expect(page.getByRole('columnheader', { name: 'Artist', exact: true })).toBeVisible();
-	await expect(page.getByRole('columnheader', { name: 'Played at', exact: true })).toBeVisible();
+	await expect(header(page, 'Track Title')).toBeVisible();
+	await expect(header(page, 'Artist')).toBeVisible();
+	await expect(header(page, 'Played at')).toBeVisible();
 	await expect(page.getByTestId('history-play')).toHaveCount(0);
 
 	const prior = page.getByTestId('history-set-session');
@@ -119,7 +124,7 @@ test('empty session history stays distinct from a failing read and recovers on R
 		writeFileSync(PLAYED_FILE, '{corrupt history fixture', 'utf8');
 		await page.getByTestId('history-sessions-refresh').click();
 		await expect(page.getByTestId('history-sessions-retry')).toBeVisible();
-		await expect(page.getByTestId('history-panel')).toContainText('500');
+		await expect(page.getByTestId('history-panel')).toContainText('session history read failed');
 		const result = await page.evaluate(async () => {
 			try {
 				await window.musicDjToolsPerformance!.dispatch({

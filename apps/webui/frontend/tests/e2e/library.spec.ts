@@ -7,6 +7,7 @@
 import { test, expect, type Page } from '@playwright/test';
 
 import { spendBootLanding } from './support/boot-landing';
+import { appendEmptyRescueSnapshot } from './support/rescue-snapshot';
 
 const ROW = '[data-testid="track-row"]';
 
@@ -44,6 +45,8 @@ test.describe('LIBWS Crate Desk library page', () => {
 	// Every `page.goto('/')` below is a cold open and would race PERFMODE-11's
 	// one-shot redirect into Gig; support/boot-landing.ts has the full account.
 	test.beforeEach(async ({ page }) => {
+		// An earlier case's loaded decks would otherwise be rescued into this one (RESCUE-02).
+		await appendEmptyRescueSnapshot(page.request);
 		await spendBootLanding(page);
 	});
 
@@ -175,7 +178,14 @@ test.describe('LIBWS Crate Desk library page', () => {
 			await openCrateDesk(page);
 			const stableId = await page.locator(ROW).first().getAttribute('data-stable-id');
 			if (!stableId) throw new Error('first row is missing data-stable-id');
-			await page.goto(`/performance?d1=${encodeURIComponent(stableId)}`);
+			// Loaded by command, not `?d1=`: a rescue snapshot, even an empty one, outranks
+			// the deck ids in a plain Gig link (leader-only-writers.ts).
+			await page.goto('/performance');
+			await page.waitForFunction(() => window.musicDjToolsPerformance?.version === 1, undefined, { timeout: 30_000 });
+			await page.evaluate(
+				(stable_id) => window.musicDjToolsPerformance!.dispatch({ type: 'load', deck: 1, stable_id }),
+				stableId
+			);
 			await expectGigDecks(page, [stableId, null, null, null]);
 
 			// Codex P1 on PR #6189: Library opened directly (a typed `/`), not through

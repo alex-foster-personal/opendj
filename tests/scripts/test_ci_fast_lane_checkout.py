@@ -21,8 +21,9 @@ Regression lines:
   - if an absent provenance branch fails the step then broken (the canary mirror has
     only main)
   - if the token is written to .git/config then broken
-  - if a workspace with files but no .git, or another repository's origin, is checked
-    out over then broken
+  - if a workspace with files but no .git fails the shard, or its old files survive the
+    checkout, then broken (#17329)
+  - if a workspace with another repository's origin is checked out over then broken
   - if the next job's all-refs fetch and checkout cannot run on the left repository then broken
   - if the step loses the hygiene step before it or the clean step right after it then broken
   - if a sparse, blob-filtered workspace is widened before the step's credentials are set
@@ -294,13 +295,22 @@ def test_a_reused_workspace_keeps_the_low_speed_abort(world: World) -> None:
 
 
 @needs_bash_and_git
-def test_files_without_a_repository_are_refused(world: World, tmp_path: Path) -> None:
+def test_files_without_a_repository_are_listed_then_replaced(world: World, tmp_path: Path) -> None:
+    """A disk cleanup deleted a live checkout and the job's later steps recreated the folder without .git: refusing
+    it failed every later shard on that runner for six hours (windows-box-wsl-4, Fri 25 Dec 2026, #17329)."""
     stray = tmp_path / "stray"
-    stray.mkdir()
-    (stray / "keep.txt").write_text("x", encoding="utf-8")
+    (stray / ".reports").mkdir(parents=True)
+    (stray / ".reports" / "left.xml").write_text("x", encoding="utf-8")
+    outside = tmp_path / "outside"
+    outside.mkdir()
+    (outside / "keep.txt").write_text("x", encoding="utf-8")
+    (stray / "link").symlink_to(outside)
     result = world.run(PR_REF, world.merge_sha, workspace=stray)
-    assert result.returncode != 0
-    assert "holds files but no .git" in result.stdout
+    assert result.returncode == 0, result.stdout + result.stderr
+    assert "holds files but no .git" in result.stdout and ".reports" in result.stdout
+    assert _git(stray, "rev-parse", "HEAD") == world.merge_sha
+    assert not (stray / ".reports").exists() and not (stray / "link").exists()
+    assert (outside / "keep.txt").exists(), "if emptying follows a link out of the workspace then broken"
 
 
 @needs_bash_and_git

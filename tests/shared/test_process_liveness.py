@@ -156,8 +156,8 @@ def test_win_unexpected_open_failure_raises(monkeypatch: pytest.MonkeyPatch) -> 
 
     class FakeWinError(OSError):
         def __init__(self, code: int) -> None:
-            self.winerror = code
             super().__init__(code, "fake WinError")
+            self.winerror = code  # after super(): on Windows, OSError.__init__ resets winerror to None
 
     def _win_error(code: int) -> FakeWinError:
         win_error_codes.append(code)
@@ -180,8 +180,8 @@ def test_win_close_handle_failure_raises(monkeypatch: pytest.MonkeyPatch) -> Non
 
     class FakeWinError(OSError):
         def __init__(self, code: int) -> None:
-            self.winerror = code
             super().__init__(code, "fake WinError")
+            self.winerror = code  # after super(): on Windows, OSError.__init__ resets winerror to None
 
     kernel32 = _patch_win_kernel32(monkeypatch)
     kernel32.OpenProcess.return_value = 99

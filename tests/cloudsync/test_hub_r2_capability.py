@@ -187,15 +187,16 @@ def test_degraded_when_r2_refuses_the_presigned_fetch(hub_dir: Path, monkeypatch
 
 def test_unknown_when_r2_cannot_be_reached(hub_dir: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     """if an unreachable R2 renders as a verdict instead of UNKNOWN then broken"""
-    with socket.socket() as closed:
-        closed.bind(("127.0.0.1", 0))
-        dead_port = int(closed.getsockname()[1])
     for name, value in R2_ENV.items():
         monkeypatch.setenv(name, value)
-    monkeypatch.setenv(PRESIGN_HOST_ENV, f"127.0.0.1:{dead_port}")
     monkeypatch.setenv(PRESIGN_SCHEME_ENV, "http")
-    with _live_hub(hub_dir) as url:
-        probe = hub_deploy.probe_hub(url, hub_dir)
+    # Bound but never listening, and held until the probe is done: connects are refused, and the
+    # hub cannot be handed this same port and answer its own presigned GET with a 404.
+    with socket.socket() as closed:
+        closed.bind(("127.0.0.1", 0))
+        monkeypatch.setenv(PRESIGN_HOST_ENV, f"127.0.0.1:{int(closed.getsockname()[1])}")
+        with _live_hub(hub_dir) as url:
+            probe = hub_deploy.probe_hub(url, hub_dir)
     assert probe.verdict == "UNKNOWN", probe.reason
     assert probe.r2_state == "UNKNOWN"
 

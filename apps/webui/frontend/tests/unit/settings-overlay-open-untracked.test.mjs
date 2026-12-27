@@ -32,3 +32,11 @@ test('the pin days effect still re-seeds the rows on a value change (control)', 
 		/\$effect\(\(\) => \{\n\t\tvoid uiPrefs\.pin_visible_days;\n\t\tnumberDraft = _seedNumbers\(\);\n\t\}\);/
 	);
 });
+
+test('the engine choice is read before any row can first read it inside a $derived', () => {
+	// Opened from Library, nothing had read it yet: settingUnavailable did so from a $derived,
+	// whose state write throws state_unsafe_mutation, and Settings never drew.
+	const init = src.search(/^\tinitRustMode\(\);$/m);
+	assert.ok(init > 0, 'SettingsOverlay must read the engine choice at the top of its script');
+	assert.ok(init < src.indexOf('$derived('), 'the read must come before the first $derived');
+});

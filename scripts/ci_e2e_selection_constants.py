@@ -31,6 +31,8 @@ SPECS_DIR = "tests/e2e/"
 SEED_MAP = FRONTEND + SPECS_DIR + ".spec_footprints.json"
 ALWAYS_RUN_NAME = "ci/e2e-always-run.txt"
 BUDGET_NAME = "ci/e2e-budget.json"
+#: What a run is budgeted as: a pull request head, a Trunk queue draft, or main's hourly run.
+BUDGET_CONTEXTS = ("pr_head", "queue_draft", "main_hourly")
 MAX_MAP_AGE_DAYS = 7
 #: Python packages the root suite boots: a changed module any of them imports is FULL.
 ENGINE_PREFIXES = ("apps.engine_core", "apps.webui.server")
@@ -55,8 +57,8 @@ STATIC_GATE_SPECS: dict[str, tuple[str, ...]] = {
     "cmdk-pick-race": ("tests/e2e/cmdk-pick-race.spec.ts",),
     "cmdk-preview-cue": ("tests/e2e/cmdk-preview-cue.spec.ts",),
 }
-#: Dev-server gates e2e.yml runs after it builds the map (S1 round 34, so a map that times
-#: out on main is still built), so no map holds their specs: a changed one of these promotes
+#: Dev-server gates that no map built before Tue 22 Dec 2026 holds: until then e2e.yml ran
+#: them after it built the map, and a map lives up to 7 days. A changed spec of these promotes
 #: its gate to strong without the map (Codex on PR #10636). Prefixes, relative to the
 #: frontend; their configs' testMatch, pinned by private-path-redacted.
 GATES_AFTER_THE_MAP: dict[str, tuple[str, ...]] = {

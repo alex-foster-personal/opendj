@@ -42,17 +42,32 @@ for (const path of ['/', '/pairings', '/queues']) {
 		const usbRefusals = failedResponses.filter((failure) =>
 			/^503 .*\/api\/v1\/usb\/volumes$/.test(failure)
 		);
+		// Same shape: no rekordbox on this machine is a designed 404 that
+		// RekordboxFoldersOffer handles by showing no row (LIBORG-16489).
+		const rekordboxAbsent = failedResponses.filter((failure) =>
+			/^404 .*\/api\/v1\/rekordbox\/folders\/plan$/.test(failure)
+		);
 		const unexpectedResponses = failedResponses.filter(
-			(failure) => failure !== `502 ${updateResponse.url()}` && !usbRefusals.includes(failure)
+			(failure) =>
+				failure !== `502 ${updateResponse.url()}` &&
+				!usbRefusals.includes(failure) &&
+				!rekordboxAbsent.includes(failure)
 		);
 		expect(unexpectedResponses).toEqual([]);
 		expect(failedRequests).toEqual([]);
 		const expectedUpdateConsoleError = updateResponse.status() === 502;
 		const USB_503 =
 			'Failed to load resource: the server responded with a status of 503 (Service Unavailable)';
+		const ABSENT_404 =
+			'Failed to load resource: the server responded with a status of 404 (Not Found)';
+		let rekordboxConsoleAllowance = rekordboxAbsent.length;
 		let usbConsoleAllowance = usbRefusals.length;
 		expect(
 			errors.filter((error) => {
+				if (error === ABSENT_404 && rekordboxConsoleAllowance > 0) {
+					rekordboxConsoleAllowance -= 1;
+					return false;
+				}
 				if (error === USB_503 && usbConsoleAllowance > 0) {
 					usbConsoleAllowance -= 1;
 					return false;

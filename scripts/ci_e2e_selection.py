@@ -58,7 +58,7 @@ Falls back to FULL, never to a smaller run, and names the cause, when:
   - the selection cannot be computed for any reason at all.
 
 Usage (the scope job of .github/workflows/e2e.yml):
-    python3 -m scripts.ci_e2e_selection select --published MAP --out-dir DIR
+    python3 -m scripts.ci_e2e_selection select --published MAP --out-dir DIR [--base SHA]
     python3 -m scripts.ci_e2e_selection replay --merges 150 [--map MAP] [--budget-minutes 4]
 
 `select` prints exactly one line on stdout, the mode, writes DIR/e2e-selection.json and
@@ -120,7 +120,7 @@ from scripts.ci_e2e_selection_select import (  # noqa: F401 re-exported public s
     fit,
     select_items,
 )
-from scripts.ci_required_gate import merge_commit_changed_files
+from scripts.ci_required_gate import changed_files_since, merge_commit_changed_files
 
 
 def _append(path_env: str, text: str) -> None:
@@ -132,8 +132,13 @@ def _append(path_env: str, text: str) -> None:
 
 def _select(arguments: argparse.Namespace) -> int:
     root = Path(arguments.root).resolve()
-    changed = merge_commit_changed_files(root)
-    queue_draft = os.environ.get("GITHUB_HEAD_REF", "").startswith("trunk-merge/")
+    if arguments.base:
+        changed = changed_files_since(root, arguments.base)
+        revisions = Revisions(base=arguments.base, context="main_hourly")
+    else:
+        changed = merge_commit_changed_files(root)
+        queue_draft = os.environ.get("GITHUB_HEAD_REF", "").startswith("trunk-merge/")
+        revisions = Revisions(context="queue_draft" if queue_draft else "pr_head")
     record = decide(
         os.environ.get(SWITCH_VARIABLE),
         changed,
@@ -141,7 +146,7 @@ def _select(arguments: argparse.Namespace) -> int:
         root=root,
         git=_git_in(root),
         now=datetime.now(UTC),
-        revisions=Revisions(queue_draft=queue_draft),
+        revisions=revisions,
     )
     out_dir = Path(arguments.out_dir)
     out_dir.mkdir(parents=True, exist_ok=True)
@@ -271,6 +276,7 @@ def main(argv: list[str] | None = None) -> int:
     select = commands.add_parser("select", help="decide the root suite's mode, specs and gates")
     select.add_argument("--published", help="the fetched ci-data-e2e map; absent means the committed seed")
     select.add_argument("--out-dir", required=True)
+    select.add_argument("--base", help="main's hourly run: the last tested commit; absent means HEAD is a merge commit")
     select.add_argument("--root", default=str(REPO))
     rerun = commands.add_parser("replay", help="measure the selection over past merges (the map taken as fresh)")
     rerun.add_argument("--merges", type=int, default=150)

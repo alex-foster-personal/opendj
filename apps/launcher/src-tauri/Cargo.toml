@@ -3,7 +3,11 @@ name = "launcher"
 version = "0.1.0"
 description = "Hyper-K Launcher -- Tauri 2 menu-bar palette with drag-drop to djay (Phase 17)"
 edition = "2021"
-rust-version = "1.77"
+# No Cargo.lock is committed here, so every build resolves afresh. Resolver 3 then skips a release that
+# needs a newer rustc than rust-version; resolver 2 took cargo-platform 0.3.5 (rustc 1.97) and failed
+# the build on the 1.96 CI hosts (Fri 25 Dec 2026).
+resolver = "3"
+rust-version = "1.92"
 
 [build-dependencies]
 tauri-build = { version = "2", features = [] }

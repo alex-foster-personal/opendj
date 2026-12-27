@@ -16,6 +16,7 @@
 	function _selectAppMode(id: typeof activeMode.id): void {
 		if (id === 'library') markLibraryModeExit();
 		setAppMode(id);
+		if (modePickerEl) modePickerEl.open = false;
 	}
 
 	function _dismissModeMenuOnOutsidePointer(event: PointerEvent): void {

@@ -34,9 +34,17 @@ async function recordOverlayMount(page: Page): Promise<void> {
 test('if the first library request waits for the launch animation, then broken (PERF-UI-03)', async ({
 	page
 }) => {
+	// The default log stops at 250 entries, and the dev server's modules alone fill it,
+	// so the library request was never listed. Make room for the whole boot.
+	await page.addInitScript(() => performance.setResourceTimingBufferSize(10_000));
 	await recordOverlayMount(page);
 	await page.goto('/performance?launch=1', { waitUntil: 'domcontentloaded' });
 	await expect(page.locator(LAUNCH)).toHaveCount(1, { timeout: 30_000 });
+	// The browser lists a request only once it has finished, so wait for the entry.
+	// Its startTime is still when the request began, which is what is compared.
+	await page.waitForFunction(() =>
+		performance.getEntriesByType('resource').some((entry) => /\/api\/v1\/tracks\?/.test(entry.name))
+	);
 	const order = await page.evaluate(() => {
 		const mountedAt =
 			(window as unknown as { __launchMountedAt?: number }).__launchMountedAt ?? null;

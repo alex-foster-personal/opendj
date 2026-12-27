@@ -21,6 +21,12 @@ carries that label, and skips every other head with the reason, which `publish` 
 a `skipped` verdict. An empty `E2E_OPT_IN_LABEL` (the workflow before that change) admits
 every green head as before, so this module lands first and the workflow switches it on.
 
+The HOURLY main-tip schedule tests a commit ONCE (DEVOPS-17311, issue #17178): `resolve` skips
+the `HOURLY_CRON` run when a scheduled gate already finished on the same commit, whatever its
+verdict. Any other hourly run gets `diff_base`, the last commit a scheduled gate finished on,
+and tests what changed since (ADR-NEW-e2e-hourly-tests-the-diff). Push, nightly and dispatch
+runs take neither, so the nightly stays a full run and a dispatch forces one.
+
 Both commands read the workflow's `env:` and write `$GITHUB_OUTPUT`; the GitHub API is
 reached through `gh`, resolved by path (AGENTS.md, "Portable by default"). The decisions
 are pure functions over the API payloads (`resolve_admission`, `publish_payload`), so
@@ -37,6 +43,7 @@ import sys
 import time
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass
+from datetime import datetime
 from pathlib import Path
 from typing import Any
 
@@ -62,6 +69,19 @@ OPT_IN_LABEL_ENV = "E2E_OPT_IN_LABEL"
 MERGEABILITY_ATTEMPTS = 6
 MERGEABILITY_WAIT_S = 5.0
 
+#: The schedule that tests each main commit once; the nightly cron is never skipped. This and
+#: the gate jobs' names and time limits are pinned equal to e2e.yml by
+#: tests/scripts/test_e2e_hourly_main_schedule.py.
+HOURLY_CRON = "47 * * * *"
+#: Scheduled runs read back for the last finished gate: 24 hourly runs and a nightly a day.
+SCHEDULED_RUNS_SCANNED = 50
+#: Every job a scheduled gate is made of, with its `timeout-minutes`: a commit is tested when
+#: one run finished all of them.
+GATE_JOBS = {
+    "e2e gate (webkit artifact + hermetic chromium)": 40,
+    "e2e gate (root Playwright suite)": 60,
+}
+
 Api = Callable[[str], Any]
 
 
@@ -85,6 +105,10 @@ class RunEvent:
     pr_base: str
     #: The label a pull request must carry to be admitted; "" admits every green head.
     opt_in_label: str = ""
+    #: `github.event.schedule`, the cron that fired a schedule run; "" on any other event.
+    schedule: str = ""
+    #: The run's own commit (main's tip on a schedule run).
+    sha: str = ""
 
     @classmethod
     def from_env(cls, env: Mapping[str, str]) -> RunEvent:
@@ -97,6 +121,8 @@ class RunEvent:
             pr_number=env.get("PR_NUMBER", ""),
             pr_base=env.get("PR_BASE", ""),
             opt_in_label=env.get(OPT_IN_LABEL_ENV, ""),
+            schedule=env.get("SCHEDULE", ""),
+            sha=env.get("GITHUB_SHA", ""),
         )
 
 
@@ -109,6 +135,8 @@ class Admission:
     repair: bool
     pr: str
     skip: str
+    #: The commit an hourly run's change set starts from; "" when the run is not narrowed.
+    diff_base: str = ""
 
     def outputs(self) -> dict[str, str]:
         return {
@@ -117,6 +145,7 @@ class Admission:
             "repair": "true" if self.repair else "false",
             "pr": self.pr,
             "skip": self.skip,
+            "diff_base": self.diff_base,
         }
 
 
@@ -132,9 +161,21 @@ def resolve_admission(event: RunEvent, api: Api, sleep: Callable[[float], None] 
     """Decide what this run tests. A `workflow_run` of a pull request's green `ci gate`
     whose head is still the pull request's head is admitted at its pinned merge commit;
     every other case is a skip with its reason, and any other event is passed through
-    (push, schedule and dispatch check out their own sha)."""
+    (push, schedule and dispatch check out their own sha). An hourly run also learns the
+    last commit a scheduled gate finished on: its own is a skip, an older one is the base
+    its change set is read from, and none leaves the run a full one."""
     if event.event_name != "workflow_run":
-        return Admission(scope_event=event.event_name, checkout_ref="", repair=False, pr="", skip="")
+        hourly = event.event_name == "schedule" and event.schedule == HOURLY_CRON
+        gated = _last_gated_run(event, api) if hourly else None
+        same = gated is not None and gated["head_sha"] == event.sha
+        return Admission(
+            scope_event=event.event_name,
+            checkout_ref="",
+            repair=False,
+            pr="",
+            skip=_already_gated(gated) if gated and same else "",
+            diff_base=gated["head_sha"] if gated and not same else "",
+        )
     skip = _skip_before_pull(event, api)
     if skip:
         return Admission(scope_event="workflow_run", checkout_ref="", repair=False, pr=event.pr_number, skip=skip)
@@ -147,6 +188,55 @@ def resolve_admission(event: RunEvent, api: Api, sleep: Callable[[float], None] 
         raise AdmissionError(f"pull request #{event.pr_number} is mergeable but names no merge_commit_sha")
     repair = _has_label(pull, REPAIR_LABEL)
     return Admission(scope_event="pull_request", checkout_ref=merge_sha, repair=repair, pr=event.pr_number, skip="")
+
+
+def gate_finished(jobs: list[dict]) -> bool:
+    """Whether one run finished every gate job; a half that never ran leaves its tests untested."""
+    return {job["name"] for job in jobs if _job_finished(job)} == set(GATE_JOBS)
+
+
+def _job_finished(job: dict) -> bool:
+    """Whether this gate job ran to an end of its own: green, red, or stopped at its time limit.
+
+    GitHub reports the time limit as `cancelled`, the same word as a run replaced while queued or
+    cancelled by hand, which measured nothing; only the time a runner held the job tells them apart.
+    """
+    if job["name"] not in GATE_JOBS or job["status"] != "completed":
+        return False
+    if job["conclusion"] in ("success", "failure", "timed_out"):
+        return True
+    if job["conclusion"] != "cancelled":
+        return False
+    # strptime, not fromisoformat: the runner's own python3 may predate 3.11, which refuses `Z`.
+    started, completed = (datetime.strptime(job[key], "%Y-%m-%dT%H:%M:%S%z") for key in ("started_at", "completed_at"))
+    return (completed - started).total_seconds() >= GATE_JOBS[job["name"]] * 60
+
+
+def _last_gated_run(event: RunEvent, api: Api) -> dict | None:
+    """The newest scheduled run on main that finished every gate job, whatever its verdict.
+
+    Newest first, so an hour after a tested commit reads one run's jobs, and each skipped hour
+    since then adds one. `SCHEDULED_RUNS_SCANNED` spans more than a day, so it reaches the last
+    nightly; None (every one of them skipped or cancelled early) means a full run.
+    """
+    if not event.sha:
+        raise AdmissionError("an hourly schedule run names no GITHUB_SHA to look up")
+    page = api(
+        f"repos/{event.repository}/actions/workflows/e2e.yml/runs"
+        f"?branch=main&event=schedule&status=completed&per_page={SCHEDULED_RUNS_SCANNED}"
+    )
+    for run in sorted(page["workflow_runs"], key=lambda run: run["created_at"], reverse=True):
+        jobs = api(f"repos/{event.repository}/actions/runs/{run['id']}/jobs?filter=all&per_page=100")["jobs"]
+        if gate_finished(jobs):
+            return run
+    return None
+
+
+def _already_gated(run: dict) -> str:
+    return (
+        f"the scheduled gate already finished on {run['head_sha'][:10]} with result {run['conclusion']}: "
+        f"{run['html_url']}; an unchanged commit is not tested again, dispatch this workflow to force it"
+    )
 
 
 def _has_label(pull: dict, name: str) -> bool:

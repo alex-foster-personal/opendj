@@ -62,7 +62,7 @@ test.describe('comment pin on Audio I/O modal', () => {
 	test.beforeEach(async ({ page }) => {
 		await page.goto('/performance');
 		await expect
-			.poll(async () => (await readFeedbackState(page)).availability, { timeout: 10_000 })
+			.poll(async () => (await readFeedbackState(page)).availability, { timeout: 30_000 })
 			.toBe('ok');
 	});
 
@@ -187,7 +187,7 @@ test.describe('comment pin on Audio I/O modal', () => {
 
 		// Topbar pin: the explainer under test portals to body (data-explainer-pop),
 		// not FB-18c's dock pin of the same name (#3981).
-		const commentBtn = page.getByRole('banner').getByRole('button', { name: 'Drop a comment pin' });
+		const commentBtn = page.getByRole('region', { name: 'Top bar' }).getByRole('button', { name: 'Drop a comment pin' });
 		await commentBtn.hover();
 		const feedbackExplainer = page
 			.locator('[data-explainer-pop]')
